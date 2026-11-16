@@ -1,0 +1,17 @@
+# бинарники
+*.exe
+*.test
+/kultura-logistics
+
+# IDE
+.idea/
+.vscode/
+
+# покрытие тестами
+*.out
+
+#Go Course
+.Belman/
+
+#golinter
+.golangci.yml

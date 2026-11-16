@@ -1,0 +1,237 @@
+[
+  {
+    "origin": "брянск",
+    "destination": "москва",
+    "distance_km": 380
+  },
+  {
+    "origin": "брянск",
+    "destination": "санкт-петербург",
+    "distance_km": 1090
+  },
+  {
+    "origin": "брянск",
+    "destination": "казань",
+    "distance_km": 1100
+  },
+  {
+    "origin": "брянск",
+    "destination": "нижний новгород",
+    "distance_km": 790
+  },
+  {
+    "origin": "брянск",
+    "destination": "екатеринбург",
+    "distance_km": 1960
+  },
+  {
+    "origin": "брянск",
+    "destination": "новосибирск",
+    "distance_km": 3510
+  },
+  {
+    "origin": "брянск",
+    "destination": "самара",
+    "distance_km": 1230
+  },
+  {
+    "origin": "брянск",
+    "destination": "уфа",
+    "distance_km": 1520
+  },
+  {
+    "origin": "брянск",
+    "destination": "ростов-на-дону",
+    "distance_km": 860
+  },
+  {
+    "origin": "брянск",
+    "destination": "краснодар",
+    "distance_km": 1100
+  },
+  {
+    "origin": "брянск",
+    "destination": "воронеж",
+    "distance_km": 430
+  },
+  {
+    "origin": "брянск",
+    "destination": "пермь",
+    "distance_km": 1570
+  },
+  {
+    "origin": "брянск",
+    "destination": "челябинск",
+    "distance_km": 2090
+  },
+  {
+    "origin": "брянск",
+    "destination": "омск",
+    "distance_km": 2940
+  },
+  {
+    "origin": "брянск",
+    "destination": "сыктывкар",
+    "distance_km": 1650
+  },
+  {
+    "origin": "брянск",
+    "destination": "ярославль",
+    "distance_km": 645
+  },
+  {
+    "origin": "брянск",
+    "destination": "владимир",
+    "distance_km": 565
+  },
+  {
+    "origin": "брянск",
+    "destination": "тула",
+    "distance_km": 250
+  },
+  {
+    "origin": "брянск",
+    "destination": "рязань",
+    "distance_km": 390
+  },
+  {
+    "origin": "брянск",
+    "destination": "орёл",
+    "distance_km": 180
+  },
+  {
+    "origin": "брянск",
+    "destination": "курск",
+    "distance_km": 250
+  },
+  {
+    "origin": "брянск",
+    "destination": "белгород",
+    "distance_km": 370
+  },
+  {
+    "origin": "брянск",
+    "destination": "липецк",
+    "distance_km": 370
+  },
+  {
+    "origin": "брянск",
+    "destination": "тамбов",
+    "distance_km": 520
+  },
+  {
+    "origin": "брянск",
+    "destination": "смоленск",
+    "distance_km": 240
+  },
+  {
+    "origin": "брянск",
+    "destination": "калуга",
+    "distance_km": 220
+  },
+  {
+    "origin": "брянск",
+    "destination": "тверь",
+    "distance_km": 530
+  },
+  {
+    "origin": "брянск",
+    "destination": "иваново",
+    "distance_km": 680
+  },
+  {
+    "origin": "брянск",
+    "destination": "кострома",
+    "distance_km": 750
+  },
+  {
+    "origin": "брянск",
+    "destination": "вологда",
+    "distance_km": 890
+  },
+  {
+    "origin": "брянск",
+    "destination": "псков",
+    "distance_km": 860
+  },
+  {
+    "origin": "брянск",
+    "destination": "великий новгород",
+    "distance_km": 970
+  },
+  {
+    "origin": "брянск",
+    "destination": "мурманск",
+    "distance_km": 1950
+  },
+  {
+    "origin": "брянск",
+    "destination": "архангельск",
+    "distance_km": 1340
+  },
+  {
+    "origin": "брянск",
+    "destination": "волгоград",
+    "distance_km": 870
+  },
+  {
+    "origin": "брянск",
+    "destination": "астрахань",
+    "distance_km": 1260
+  },
+  {
+    "origin": "брянск",
+    "destination": "саратов",
+    "distance_km": 870
+  },
+  {
+    "origin": "брянск",
+    "destination": "пенза",
+    "distance_km": 780
+  },
+  {
+    "origin": "брянск",
+    "destination": "ульяновск",
+    "distance_km": 980
+  },
+  {
+    "origin": "брянск",
+    "destination": "чебоксары",
+    "distance_km": 930
+  },
+  {
+    "origin": "брянск",
+    "destination": "киров",
+    "distance_km": 1250
+  },
+  {
+    "origin": "брянск",
+    "destination": "ижевск",
+    "distance_km": 1430
+  },
+  {
+    "origin": "брянск",
+    "destination": "тюмень",
+    "distance_km": 2260
+  },
+  {
+    "origin": "брянск",
+    "destination": "красноярск",
+    "distance_km": 4280
+  },
+  {
+    "origin": "брянск",
+    "destination": "иркутск",
+    "distance_km": 5320
+  },
+  {
+    "origin": "брянск",
+    "destination": "хабаровск",
+    "distance_km": 8400
+  },
+  {
+    "origin": "брянск",
+    "destination": "владивосток",
+    "distance_km": 8900
+  }
+]
