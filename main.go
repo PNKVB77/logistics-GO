@@ -22,13 +22,13 @@ func logging(next http.Handler) http.Handler {
 		start := time.Now()
 
 		sr := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(sr, r)
 		slog.Info("request", "method", r.Method, "path", r.URL.Path, "status", sr.status, "duration", time.Since(start))
 	})
 
 }
 func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(v); err != nil {
 		slog.Error("error writing response", "error", err)
@@ -40,12 +40,10 @@ func health(w http.ResponseWriter, r *http.Request) {
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", health)
-
+	ds := NewDriverStore()
+	handler := newHandler(ds)
 	srv := &http.Server{
-		Handler:           logging(mux),
+		Handler:           logging(handler),
 		Addr:              ":8080",
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
