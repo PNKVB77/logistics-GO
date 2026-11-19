@@ -8,8 +8,12 @@ import (
 )
 
 // ErrNotFound возвращается, когда сущности с таким id нет.
-// Хендлер превращает её в 404 через errors.Is.
 var ErrNotFound = errors.New("not found")
+
+// ErrPlateExists возвращается, при дубле номера
+var ErrPlateExists = errors.New("plate already exists")
+
+// Хендлер превращает её в 404 через errors.Is.
 
 // DriverStore хранит водителей в памяти.
 // Используется только через указатель (*DriverStore): копия структуры с мьютексом сломана.
@@ -18,12 +22,34 @@ type DriverStore struct {
 	nextID int
 	items  map[int]Driver
 }
+type VehicleStore struct {
+	mu     sync.RWMutex
+	nextID int
+	items  map[int]Vehicle
+}
 
+func NewVehicleStore() *VehicleStore {
+	return &VehicleStore{
+		nextID: 1,
+		items:  make(map[int]Vehicle),
+	}
+}
 func NewDriverStore() *DriverStore {
 	return &DriverStore{
 		nextID: 1,
 		items:  make(map[int]Driver),
 	}
+}
+
+// plateTaken сообщает, занят ли номер другой машиной (машину с id exceptID не считаем).
+// Вызывать только при уже взятой блокировке: сама она мьютекс не берёт.
+func (vs *VehicleStore) plateTaken(plate string, expectingId int) bool {
+	for id, v := range vs.items {
+		if id != expectingId && v.PlateNumber == plate {
+			return true
+		}
+	}
+	return false
 }
 
 // List возвращает всех водителей, отсортированных по ID.
@@ -91,6 +117,65 @@ func (s *DriverStore) Delete(id int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.items[id]; !ok {
+		return ErrNotFound
+	}
+	delete(s.items, id)
+	return nil
+}
+func (s *VehicleStore) List() []Vehicle {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	result := make([]Vehicle, 0, len(s.items))
+	for _, v := range s.items {
+		result = append(result, v)
+	}
+	slices.SortFunc(result, func(a, b Vehicle) int { return cmp.Compare(a.ID, b.ID) })
+	return result
+}
+func (s *VehicleStore) Create(d Vehicle) (Vehicle, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.plateTaken(d.PlateNumber, 0) {
+		return Vehicle{}, ErrPlateExists
+	}
+	d.ID = s.nextID
+	s.nextID++
+	s.items[d.ID] = d
+	return d, nil
+}
+func (s *VehicleStore) Get(id int) (Vehicle, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	existing, ok := s.items[id]
+	if !ok {
+		return Vehicle{}, ErrNotFound
+	}
+	return existing, nil
+}
+func (s *VehicleStore) Update(id int, d Vehicle) (Vehicle, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	existing, ok := s.items[id]
+	if !ok {
+		return Vehicle{}, ErrNotFound
+	}
+	// Свой собственный номер оставить можно, поэтому саму машину из проверки исключаем.
+	if s.plateTaken(d.PlateNumber, id) {
+		return Vehicle{}, ErrPlateExists
+	}
+	existing.ModelName = d.ModelName
+	existing.PlateNumber = d.PlateNumber
+	existing.CapacityTons = d.CapacityTons
+	existing.MinLicence = d.MinLicence
+	existing.Status = d.Status
+	s.items[id] = existing
+	return d, nil
+}
+func (s *VehicleStore) Delete(id int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.items[id]
+	if !ok {
 		return ErrNotFound
 	}
 	delete(s.items, id)

@@ -41,7 +41,8 @@ func health(w http.ResponseWriter, r *http.Request) {
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 	ds := NewDriverStore()
-	handler := newHandler(ds)
+	v := NewVehicleStore()
+	handler := newHandler(ds, v)
 	srv := &http.Server{
 		Handler:           logging(handler),
 		Addr:              ":8080",

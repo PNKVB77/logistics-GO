@@ -2,11 +2,8 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
-	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
 	"time"
 )
 
@@ -23,31 +20,6 @@ type Driver struct {
 	LicenceCategory string     `json:"licence_category"`
 	Status          string     `json:"status"`
 	RestUntil       *time.Time `json:"rest_until,omitempty"`
-}
-
-// отвечает JSON error с нужным статусом
-func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
-}
-
-// переводит ошибку хранилища в HTTP-response
-func writeStoreError(w http.ResponseWriter, err error) {
-	if errors.Is(err, ErrNotFound) {
-		writeError(w, http.StatusNotFound, "driver not found")
-		return
-	}
-	slog.Info("store error", "error", err)
-	writeJSON(w, http.StatusInternalServerError, "internal error")
-}
-
-// парсит id из пути. Сама возвращает ответ и выходить с false
-func parseID(w http.ResponseWriter, r *http.Request) (int, bool) {
-	id, err := strconv.Atoi(r.PathValue("id"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid id")
-		return 0, false
-	}
-	return id, true
 }
 
 // разбирает тело запроса и проверяет поля. Сама возвращает 400 и false
