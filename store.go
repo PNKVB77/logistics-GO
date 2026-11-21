@@ -27,7 +27,19 @@ type VehicleStore struct {
 	nextID int
 	items  map[int]Vehicle
 }
+type RouteStore struct {
+	mu     sync.RWMutex
+	nextID int
+	items  map[int]Route
+}
 
+func NewRouteStore() *RouteStore {
+	return &RouteStore{
+		mu:     sync.RWMutex{},
+		nextID: 1,
+		items:  make(map[int]Route),
+	}
+}
 func NewVehicleStore() *VehicleStore {
 	return &VehicleStore{
 		nextID: 1,
@@ -167,9 +179,8 @@ func (s *VehicleStore) Update(id int, d Vehicle) (Vehicle, error) {
 	existing.PlateNumber = d.PlateNumber
 	existing.CapacityTons = d.CapacityTons
 	existing.MinLicence = d.MinLicence
-	existing.Status = d.Status
 	s.items[id] = existing
-	return d, nil
+	return existing, nil
 }
 func (s *VehicleStore) Delete(id int) error {
 	s.mu.Lock()
@@ -179,5 +190,59 @@ func (s *VehicleStore) Delete(id int) error {
 		return ErrNotFound
 	}
 	delete(s.items, id)
+	return nil
+}
+
+func (r *RouteStore) List() []Route {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	result := make([]Route, 0, len(r.items))
+	for _, route := range r.items {
+		result = append(result, route)
+	}
+	slices.SortFunc(result, func(a, b Route) int { return cmp.Compare(a.ID, b.ID) })
+	return result
+}
+
+func (r *RouteStore) Create(d Route) Route {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d.ID = r.nextID
+	r.nextID++
+	r.items[d.ID] = d
+	return d
+}
+
+func (r *RouteStore) Get(id int) (Route, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	existing, ok := r.items[id]
+	if !ok {
+		return Route{}, ErrNotFound
+	}
+	return existing, nil
+}
+
+func (r *RouteStore) Update(id int, d Route) (Route, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	existing, ok := r.items[id]
+	if !ok {
+		return Route{}, ErrNotFound
+	}
+	existing.Origin = d.Origin
+	existing.Destination = d.Destination
+	existing.DistanceKM = d.DistanceKM
+	r.items[id] = existing
+	return existing, nil
+}
+
+func (r *RouteStore) Delete(id int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.items[id]; !ok {
+		return ErrNotFound
+	}
+	delete(r.items, id)
 	return nil
 }

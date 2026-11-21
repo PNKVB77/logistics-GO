@@ -30,7 +30,6 @@ func decodeVehicle(w http.ResponseWriter, r *http.Request) (Vehicle, bool) {
 	}
 	if vehicle.MinLicence == "" {
 		vehicle.MinLicence = licence[0]
-		return Vehicle{}, false
 	}
 	if vehicle.CapacityTons <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid capacity: cannot be less than zero")
@@ -51,7 +50,7 @@ func (a *vehicleAPI) createVehicle(w http.ResponseWriter, r *http.Request) {
 	vehicle.Status = statusAvailable
 	created, err := a.store.Create(vehicle)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to create vehicle")
+		writeStoreError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, created)

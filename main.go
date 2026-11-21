@@ -42,7 +42,8 @@ func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 	ds := NewDriverStore()
 	v := NewVehicleStore()
-	handler := newHandler(ds, v)
+	r := NewRouteStore()
+	handler := newHandler(ds, v, r)
 	srv := &http.Server{
 		Handler:           logging(handler),
 		Addr:              ":8080",

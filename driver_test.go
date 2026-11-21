@@ -9,16 +9,6 @@ import (
 	"testing"
 )
 
-// do отправляет запрос в роутер и возвращает записанный ответ.
-// Роутер строится заново в каждом тесте, значит, тесты не зависят друг от друга.
-func do(t *testing.T, h http.Handler, method, path, body string) *httptest.ResponseRecorder {
-	t.Helper() // при падении ошибка будет указывать на строку теста, а не сюда
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	return rec
-}
-
 // Образец table-driven теста: проверяем только статус.
 func TestCreateDriver_Status(t *testing.T) {
 	tests := []struct {
@@ -35,7 +25,7 @@ func TestCreateDriver_Status(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			h := newHandler(NewDriverStore(), NewVehicleStore())
+			h := newHandler(NewDriverStore(), NewVehicleStore(), NewRouteStore())
 			rec := do(t, h, http.MethodPost, "/drivers", tt.body)
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status: got %d, want %d, body: %s", rec.Code, tt.wantStatus, rec.Body.String())
@@ -46,7 +36,7 @@ func TestCreateDriver_Status(t *testing.T) {
 
 // Образец теста с проверкой тела: создали, получили, сравнили поля.
 func TestCreateThenGetDriver(t *testing.T) {
-	h := newHandler(NewDriverStore(), NewVehicleStore())
+	h := newHandler(NewDriverStore(), NewVehicleStore(), NewRouteStore())
 
 	rec := do(t, h, http.MethodPost, "/drivers", `{"full_name":"Иван","phone":"123","licence_category":"CE","status":"resting"}`)
 	if rec.Code != http.StatusCreated {
@@ -79,7 +69,7 @@ func TestCreateThenGetDriver(t *testing.T) {
 
 // TestGetDriver_Errors проверяет ошибки получения водителя по id.
 func TestGetDriver_Errors(t *testing.T) {
-	h := newHandler(NewDriverStore(), NewVehicleStore())
+	h := newHandler(NewDriverStore(), NewVehicleStore(), NewRouteStore())
 	tests := []struct {
 		name       string
 		path       string
@@ -87,7 +77,7 @@ func TestGetDriver_Errors(t *testing.T) {
 	}{
 		{"not found", "/drivers/999", http.StatusNotFound},
 		{"invalid id abc", "/drivers/abc", http.StatusBadRequest},
-		{"invalid id zero", "/drivers/0", http.StatusNotFound},
+		{"invalid id zero", "/drivers/0", http.StatusBadRequest},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -102,7 +92,7 @@ func TestGetDriver_Errors(t *testing.T) {
 // TestUpdateDriver проверяет обновление: статус и ID не меняются клиентом,
 // 404 для несуществующего, 400 для плохого тела.
 func TestUpdateDriver(t *testing.T) {
-	h := newHandler(NewDriverStore(), NewVehicleStore())
+	h := newHandler(NewDriverStore(), NewVehicleStore(), NewRouteStore())
 
 	// Сначала создаём водителя.
 	rec := do(t, h, http.MethodPost, "/drivers", `{"full_name":"Иван","phone":"123","licence_category":"B"}`)
@@ -156,7 +146,7 @@ func TestUpdateDriver(t *testing.T) {
 
 // TestDeleteDriver проверяет удаление: 204 без тела, повторное получение 404, повторное удаление 404.
 func TestDeleteDriver(t *testing.T) {
-	h := newHandler(NewDriverStore(), NewVehicleStore())
+	h := newHandler(NewDriverStore(), NewVehicleStore(), NewRouteStore())
 
 	// Создаём водителя.
 	rec := do(t, h, http.MethodPost, "/drivers", `{"full_name":"Иван","licence_category":"B"}`)
@@ -188,7 +178,7 @@ func TestDeleteDriver(t *testing.T) {
 
 // TestListDrivers проверяет список: пустой это [] (не null), потом с данными, порядок по ID.
 func TestListDrivers(t *testing.T) {
-	h := newHandler(NewDriverStore(), NewVehicleStore())
+	h := newHandler(NewDriverStore(), NewVehicleStore(), NewRouteStore())
 
 	// Пустой список должен быть [] , а не null.
 	rec := do(t, h, http.MethodGet, "/drivers", "")
@@ -241,8 +231,7 @@ func TestListDrivers(t *testing.T) {
 
 // TestCreateDriver_Concurrent: 100 горутин создают водителей, потом список ровно из 100 разных ID.
 func TestCreateDriver_Concurrent(t *testing.T) {
-	h := newHandler(NewDriverStore(), NewVehicleStore())
-
+	h := newHandler(NewDriverStore(), NewVehicleStore(), NewRouteStore())
 	const n = 100
 	var wg sync.WaitGroup
 	var mu sync.Mutex
