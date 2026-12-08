@@ -4,15 +4,16 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 )
 
 type Vehicle struct {
-	ID           int     `json:"id"`
-	ModelName    string  `json:"model_name"`
-	PlateNumber  string  `json:"plate_number"`
-	CapacityTons float64 `json:"capacity_tons"`
-	MinLicence   string  `json:"min_licence"`
-	Status       string  `json:"status"`
+	ID           int     `json:"id" db:"id"`
+	ModelName    string  `json:"model_name" db:"model_name"`
+	PlateNumber  string  `json:"plate_number" db:"plate_number"`
+	CapacityTons float64 `json:"capacity_tons" db:"capacity_tons"`
+	MinLicence   string  `json:"min_licence" db:"min_licence"`
+	Status       string  `json:"status" db:"status"`
 }
 
 // разбирает тело запроса и проверяет поля. Сама возвращает 400 и false
@@ -20,6 +21,8 @@ func decodeVehicle(w http.ResponseWriter, r *http.Request) (Vehicle, bool) {
 	var vehicle Vehicle
 	d := json.NewDecoder(r.Body)
 	d.DisallowUnknownFields()
+	strings.ToUpper(strings.TrimSpace(vehicle.PlateNumber))
+
 	if err := d.Decode(&vehicle); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid json body")
 		return Vehicle{}, false

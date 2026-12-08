@@ -14,12 +14,12 @@ const (
 var licence = []string{"B", "CE", "C"}
 
 type Driver struct {
-	ID              int        `json:"id"`
-	FullName        string     `json:"full_name"`
-	Phone           string     `json:"phone"`
-	LicenceCategory string     `json:"licence_category"`
-	Status          string     `json:"status"`
-	RestUntil       *time.Time `json:"rest_until,omitempty"`
+	ID              int        `json:"id" db:"id"`
+	FullName        string     `json:"full_name" db:"full_name"`
+	Phone           string     `json:"phone" db:"phone"`
+	LicenceCategory string     `json:"licence_category" db:"licence_category"`
+	Status          string     `json:"status" db:"status"`
+	RestUntil       *time.Time `json:"rest_until,omitempty" db:"rest_until"`
 }
 
 // разбирает тело запроса и проверяет поля. Сама возвращает 400 и false

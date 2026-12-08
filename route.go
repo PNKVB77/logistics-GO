@@ -6,10 +6,10 @@ import (
 )
 
 type Route struct {
-	ID          int     `json:"id"`
-	Origin      string  `json:"origin"`
-	Destination string  `json:"destination"`
-	DistanceKM  float64 `json:"distance_km"`
+	ID          int     `json:"id" db:"id"`
+	Origin      string  `json:"origin" db:"origin"`
+	Destination string  `json:"destination" db:"destination"`
+	DistanceKM  float64 `json:"distance_km" db:"distance_km"`
 }
 
 func decodeRoute(w http.ResponseWriter, r *http.Request) (Route, bool) {

@@ -1,11 +1,15 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"log"
 	"log/slog"
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type statusRecorder struct {
@@ -39,6 +43,16 @@ func health(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
+	ctx, cnl := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cnl()
+	pool, err := pgxpool.New(ctx, "postgres://postgres:secret@localhost:5433/kultura_test?sslmode=disable")
+	if err != nil {
+		log.Fatal("create pool:", err)
+	}
+	defer pool.Close()
+	if err := pool.Ping(ctx); err != nil {
+		log.Fatal("ping:", err)
+	}
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 	ds := NewDriverStore()
 	v := NewVehicleStore()
