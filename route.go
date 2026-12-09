@@ -35,14 +35,18 @@ func (route *routeAPI) createRoute(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusCreated, route.store.Create(d))
+	created, err := route.store.Create(r.Context(), d)
+	if err != nil {
+		writeStoreError(w, err)
+	}
+	writeJSON(w, http.StatusCreated, created)
 }
 func (route *routeAPI) getRoute(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseID(w, r)
 	if !ok {
 		return
 	}
-	rt, err := route.store.Get(id)
+	rt, err := route.store.Get(r.Context(), id)
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -50,7 +54,11 @@ func (route *routeAPI) getRoute(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, rt)
 }
 func (route *routeAPI) getRoutes(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, route.store.List())
+	rt, err := route.store.List(r.Context())
+	if err != nil {
+		writeStoreError(w, err)
+	}
+	writeJSON(w, http.StatusOK, rt)
 }
 func (route *routeAPI) updateRoute(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseID(w, r)
@@ -61,7 +69,7 @@ func (route *routeAPI) updateRoute(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rt, err := route.store.Update(id, decoder)
+	rt, err := route.store.Update(r.Context(), id, decoder)
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -74,7 +82,7 @@ func (route *routeAPI) deleteRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// TODO: Удаление запрещено, если маршрут используется в заказах
-	err := route.store.Delete(id)
+	err := route.store.Delete(r.Context(), id)
 	if err != nil {
 		writeStoreError(w, err)
 		return

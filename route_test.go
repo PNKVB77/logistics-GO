@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -243,7 +244,88 @@ func TestListRoutes(t *testing.T) {
 	}
 }
 
-// Concurrent creates: 100 горутин → ровно 100 уникальных ID.
+// TestCreateRoute_UniqueOriginDestination: пара origin+destination уникальна.
+// Та же пара → 409. Обратное направление и пары, где совпадает только один город, допустимы.
+func TestCreateRoute_UniqueOriginDestination(t *testing.T) {
+	const base = `{"origin":"Москва","destination":"СПб","distance_km":700}`
+
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+		wantCount  int // сколько маршрутов должно быть в списке после второго POST
+	}{
+		{"same pair", base, http.StatusConflict, 1},
+		{"same pair, other distance", `{"origin":"Москва","destination":"СПб","distance_km":701}`, http.StatusConflict, 1},
+		{"reverse direction", `{"origin":"СПб","destination":"Москва","distance_km":700}`, http.StatusCreated, 2},
+		{"same origin, other destination", `{"origin":"Москва","destination":"Казань","distance_km":800}`, http.StatusCreated, 2},
+		{"other origin, same destination", `{"origin":"Тверь","destination":"СПб","distance_km":500}`, http.StatusCreated, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newTestHandler(t)
+
+			rec := do(t, h, http.MethodPost, "/routes", base)
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("first create: got %d, body: %s", rec.Code, rec.Body.String())
+			}
+
+			rec = do(t, h, http.MethodPost, "/routes", tt.body)
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("second create: got %d, want %d, body: %s", rec.Code, tt.wantStatus, rec.Body.String())
+			}
+
+			rec = do(t, h, http.MethodGet, "/routes", "")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("list status: got %d, body: %s", rec.Code, rec.Body.String())
+			}
+			var list []Route
+			if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+				t.Fatalf("list JSON: %v", err)
+			}
+			if len(list) != tt.wantCount {
+				t.Fatalf("routes in list: got %d, want %d", len(list), tt.wantCount)
+			}
+		})
+	}
+}
+
+// TestUpdateRoute_UniqueOriginDestination: PUT не может занять чужую пару (409),
+// но может сохранить свою (200, база не считает маршрут дублем самого себя).
+func TestUpdateRoute_UniqueOriginDestination(t *testing.T) {
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+	}{
+		{"take other pair", `{"origin":"Москва","destination":"СПб","distance_km":700}`, http.StatusConflict},
+		{"keep own pair, change distance", `{"origin":"Казань","destination":"Самара","distance_km":360}`, http.StatusOK},
+		{"new unique pair", `{"origin":"Тверь","destination":"Омск","distance_km":100}`, http.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newTestHandler(t)
+
+			for _, body := range []string{
+				`{"origin":"Москва","destination":"СПб","distance_km":700}`,
+				`{"origin":"Казань","destination":"Самара","distance_km":350}`,
+			} {
+				rec := do(t, h, http.MethodPost, "/routes", body)
+				if rec.Code != http.StatusCreated {
+					t.Fatalf("setup create: got %d, body: %s", rec.Code, rec.Body.String())
+				}
+			}
+
+			rec := do(t, h, http.MethodPut, "/routes/2", tt.body)
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("update: got %d, want %d, body: %s", rec.Code, tt.wantStatus, rec.Body.String())
+			}
+		})
+	}
+}
+
+// TestCreateRoute_Concurrent: 100 горутин, разные пары → 100 разных ID.
+// go test -race -run TestCreateRoute_Concurrent
 func TestCreateRoute_Concurrent(t *testing.T) {
 	h := newTestHandler(t)
 	const n = 100
@@ -253,9 +335,13 @@ func TestCreateRoute_Concurrent(t *testing.T) {
 
 	for i := 0; i < n; i++ {
 		wg.Add(1)
+		i := i
 		go func() {
 			defer wg.Done()
-			body := `{"origin":"Concurrent","destination":"City","distance_km":100}`
+			body := fmt.Sprintf(
+				`{"origin":"City%d","destination":"Dest%d","distance_km":100}`,
+				i, i,
+			)
 			req := httptest.NewRequest(http.MethodPost, "/routes", strings.NewReader(body))
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
@@ -277,12 +363,11 @@ func TestCreateRoute_Concurrent(t *testing.T) {
 	}
 	var list []Route
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
-		t.Fatalf("list bad JSON: %v", err)
+		t.Fatalf("list JSON: %v", err)
 	}
 	if len(list) != n {
 		t.Fatalf("list len: got %d, want %d", len(list), n)
 	}
-
 	seen := make(map[int]bool, n)
 	for _, r := range list {
 		if seen[r.ID] {

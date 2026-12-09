@@ -14,12 +14,19 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 
 // переводит ошибку хранилища в HTTP-response
 func writeStoreError(w http.ResponseWriter, err error) {
-	if errors.Is(err, ErrNotFound) {
+	switch {
+	case errors.Is(err, ErrNotFound):
 		writeError(w, http.StatusNotFound, "not found")
-		return
+	case errors.Is(err, ErrPlateExists):
+		writeError(w, http.StatusConflict, "plate already exists")
+	case errors.Is(err, ErrInfoExists):
+		writeError(w, http.StatusConflict, "full name or phone already exists")
+	case errors.Is(err, ErrOriginDestinationExists):
+		writeError(w, http.StatusConflict, "origin-destination already in use")
+	default:
+		slog.Error("store error", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
 	}
-	slog.Error("store error", "error", err)
-	writeJSON(w, http.StatusInternalServerError, "internal error")
 }
 
 // парсит id из пути. Сама возвращает ответ и выходить с false

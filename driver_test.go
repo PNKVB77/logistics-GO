@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -198,8 +199,9 @@ func TestListDrivers(t *testing.T) {
 
 	// Создаём несколько водителей.
 	names := []string{"Аня", "Борис", "Вася"}
-	for _, name := range names {
-		body := `{"full_name":"` + name + `","licence_category":"B"}`
+	for i, name := range names {
+		// phone UNIQUE: у каждого водителя свой номер
+		body := fmt.Sprintf(`{"full_name":"%s","phone":"7900000000%d","licence_category":"B"}`, name, i)
 		rec = do(t, h, http.MethodPost, "/drivers", body)
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("create %s: got %d, body: %s", name, rec.Code, rec.Body.String())
@@ -229,7 +231,89 @@ func TestListDrivers(t *testing.T) {
 	}
 }
 
-// TestCreateDriver_Concurrent: 100 горутин создают водителей, потом список ровно из 100 разных ID.
+// TestCreateDriver_UniqueInfo: full_name и phone уникальны. Дубль любого из них → 409,
+// в базе остаётся одна запись. Другое имя и другой телефон → 201.
+func TestCreateDriver_UniqueInfo(t *testing.T) {
+	const base = `{"full_name":"Иван Уникальный","phone":"79001112233","licence_category":"B"}`
+
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+		wantCount  int // сколько водителей должно быть в списке после второго POST
+	}{
+		{"same full_name and phone", base, http.StatusConflict, 1},
+		{"same full_name, other phone", `{"full_name":"Иван Уникальный","phone":"79009998877","licence_category":"B"}`, http.StatusConflict, 1},
+		{"other full_name, same phone", `{"full_name":"Пётр Другой","phone":"79001112233","licence_category":"B"}`, http.StatusConflict, 1},
+		{"other full_name and phone", `{"full_name":"Пётр Другой","phone":"79009998877","licence_category":"B"}`, http.StatusCreated, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newTestHandler(t)
+
+			rec := do(t, h, http.MethodPost, "/drivers", base)
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("first create: got %d, body: %s", rec.Code, rec.Body.String())
+			}
+
+			rec = do(t, h, http.MethodPost, "/drivers", tt.body)
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("second create: got %d, want %d, body: %s", rec.Code, tt.wantStatus, rec.Body.String())
+			}
+
+			rec = do(t, h, http.MethodGet, "/drivers", "")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("list status: got %d, body: %s", rec.Code, rec.Body.String())
+			}
+			var list []Driver
+			if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+				t.Fatalf("list JSON: %v", err)
+			}
+			if len(list) != tt.wantCount {
+				t.Fatalf("drivers in list: got %d, want %d", len(list), tt.wantCount)
+			}
+		})
+	}
+}
+
+// TestUpdateDriver_UniqueInfo: PUT не может занять чужие full_name или phone (409),
+// но может оставить свои без изменений (200).
+func TestUpdateDriver_UniqueInfo(t *testing.T) {
+	tests := []struct {
+		name       string
+		path       string
+		body       string
+		wantStatus int
+	}{
+		{"take other full_name", "/drivers/2", `{"full_name":"Первый","phone":"79000000002","licence_category":"B"}`, http.StatusConflict},
+		{"take other phone", "/drivers/2", `{"full_name":"Второй","phone":"79000000001","licence_category":"B"}`, http.StatusConflict},
+		{"keep own full_name and phone", "/drivers/2", `{"full_name":"Второй","phone":"79000000002","licence_category":"CE"}`, http.StatusOK},
+		{"new unique full_name and phone", "/drivers/2", `{"full_name":"Третий","phone":"79000000003","licence_category":"B"}`, http.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newTestHandler(t)
+
+			for _, body := range []string{
+				`{"full_name":"Первый","phone":"79000000001","licence_category":"B"}`,
+				`{"full_name":"Второй","phone":"79000000002","licence_category":"B"}`,
+			} {
+				rec := do(t, h, http.MethodPost, "/drivers", body)
+				if rec.Code != http.StatusCreated {
+					t.Fatalf("setup create: got %d, body: %s", rec.Code, rec.Body.String())
+				}
+			}
+
+			rec := do(t, h, http.MethodPut, tt.path, tt.body)
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("update: got %d, want %d, body: %s", rec.Code, tt.wantStatus, rec.Body.String())
+			}
+		})
+	}
+}
+
+// TestCreateDriver_Concurrent: 100 горутин, разные ФИО/телефоны → 100 разных ID.
+// go test -race -run TestCreateDriver_Concurrent
 func TestCreateDriver_Concurrent(t *testing.T) {
 	h := newTestHandler(t)
 	const n = 100
@@ -239,9 +323,13 @@ func TestCreateDriver_Concurrent(t *testing.T) {
 
 	for i := 0; i < n; i++ {
 		wg.Add(1)
+		i := i
 		go func() {
 			defer wg.Done()
-			body := `{"full_name":"Concurrent","licence_category":"B"}`
+			body := fmt.Sprintf(
+				`{"full_name":"Driver%d","phone":"%d","licence_category":"B"}`,
+				i, 79000000000+i,
+			)
 			req := httptest.NewRequest(http.MethodPost, "/drivers", strings.NewReader(body))
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
@@ -257,19 +345,17 @@ func TestCreateDriver_Concurrent(t *testing.T) {
 		t.Fatalf("concurrent creates failed: %d of %d", failCount, n)
 	}
 
-	// Список должен содержать ровно 100 водителей с уникальными ID.
 	rec := do(t, h, http.MethodGet, "/drivers", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list status: got %d, body: %s", rec.Code, rec.Body.String())
 	}
 	var list []Driver
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
-		t.Fatalf("list bad JSON: %v", err)
+		t.Fatalf("list JSON: %v", err)
 	}
 	if len(list) != n {
 		t.Fatalf("list len: got %d, want %d", len(list), n)
 	}
-
 	seen := make(map[int]bool, n)
 	for _, d := range list {
 		if seen[d.ID] {

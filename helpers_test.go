@@ -42,9 +42,9 @@ func newTestHandler(t *testing.T) http.Handler {
 	t.Cleanup(func() { pool.Close() })
 
 	// Чистая таблица + сброс sequence, чтобы ID начинались с 1.
-	if _, err := pool.Exec(ctx, `TRUNCATE vehicles RESTART IDENTITY CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE drivers, vehicles, routes RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate vehicles: %v", err)
 	}
 
-	return newHandler(NewDriverStore(), NewVehicleStore(pool), NewRouteStore())
+	return newHandler(NewDriverStore(pool), NewVehicleStore(pool), NewRouteStore(pool))
 }

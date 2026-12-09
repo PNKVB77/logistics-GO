@@ -48,14 +48,18 @@ func (a *driverAPI) createDriver(w http.ResponseWriter, r *http.Request) {
 	}
 	driver.Status = statusAvailable // клиент не может менять статус
 	driver.RestUntil = nil
-	writeJSON(w, http.StatusCreated, a.store.Create(driver))
+	created, err := a.store.Create(r.Context(), driver)
+	if err != nil {
+		writeStoreError(w, err)
+	}
+	writeJSON(w, http.StatusCreated, created)
 }
 func (a *driverAPI) getDriver(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseID(w, r)
 	if !ok {
 		return
 	}
-	driver, err := a.store.Get(id)
+	driver, err := a.store.Get(r.Context(), id)
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -63,7 +67,11 @@ func (a *driverAPI) getDriver(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, driver)
 }
 func (a *driverAPI) getDrivers(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, a.store.List())
+	drivers, err := a.store.List(r.Context())
+	if err != nil {
+		writeStoreError(w, err)
+	}
+	writeJSON(w, http.StatusOK, drivers)
 }
 func (a *driverAPI) updateDriver(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseID(w, r)
@@ -74,7 +82,7 @@ func (a *driverAPI) updateDriver(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	driver, err := a.store.Update(id, decoder)
+	driver, err := a.store.Update(r.Context(), id, decoder)
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -86,7 +94,7 @@ func (a *driverAPI) deleteDriver(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	err := a.store.Delete(id)
+	err := a.store.Delete(r.Context(), id)
 	if err != nil {
 		writeStoreError(w, err)
 	}

@@ -54,9 +54,9 @@ func main() {
 	}
 	defer pool.Close()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
-	d := NewDriverStore()
+	d := NewDriverStore(pool)
 	v := NewVehicleStore(pool)
-	r := NewRouteStore()
+	r := NewRouteStore(pool)
 	handler := newHandler(d, v, r)
 	srv := &http.Server{
 		Handler:           logging(handler),
