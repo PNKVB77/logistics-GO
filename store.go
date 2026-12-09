@@ -2,9 +2,15 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // ErrNotFound возвращается, когда сущности с таким id нет.
@@ -23,9 +29,7 @@ type DriverStore struct {
 	items  map[int]Driver
 }
 type VehicleStore struct {
-	mu     sync.RWMutex
-	nextID int
-	items  map[int]Vehicle
+	pool *pgxpool.Pool
 }
 type RouteStore struct {
 	mu     sync.RWMutex
@@ -40,10 +44,9 @@ func NewRouteStore() *RouteStore {
 		items:  make(map[int]Route),
 	}
 }
-func NewVehicleStore() *VehicleStore {
+func NewVehicleStore(pool *pgxpool.Pool) *VehicleStore {
 	return &VehicleStore{
-		nextID: 1,
-		items:  make(map[int]Vehicle),
+		pool: pool,
 	}
 }
 func NewDriverStore() *DriverStore {
@@ -51,17 +54,6 @@ func NewDriverStore() *DriverStore {
 		nextID: 1,
 		items:  make(map[int]Driver),
 	}
-}
-
-// plateTaken сообщает, занят ли номер другой машиной (машину с id exceptID не считаем).
-// Вызывать только при уже взятой блокировке: сама она мьютекс не берёт.
-func (vs *VehicleStore) plateTaken(plate string, expectingId int) bool {
-	for id, v := range vs.items {
-		if id != expectingId && v.PlateNumber == plate {
-			return true
-		}
-	}
-	return false
 }
 
 // List возвращает всех водителей, отсортированных по ID.
@@ -134,62 +126,88 @@ func (s *DriverStore) Delete(id int) error {
 	delete(s.items, id)
 	return nil
 }
-func (s *VehicleStore) List() []Vehicle {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	result := make([]Vehicle, 0, len(s.items))
-	for _, v := range s.items {
-		result = append(result, v)
+func (s *VehicleStore) List(ctx context.Context) ([]Vehicle, error) {
+	var vehicle []Vehicle
+	rows, err := s.pool.Query(ctx, "SELECT id, model_name, plate_number, capacity_tons, "+
+		"min_licence, status FROM vehicles ORDER BY id ASC")
+	if err != nil {
+		return nil, err
 	}
-	slices.SortFunc(result, func(a, b Vehicle) int { return cmp.Compare(a.ID, b.ID) })
-	return result
+	defer rows.Close()
+	list := make([]Vehicle, 0)
+	for rows.Next() {
+		var v Vehicle
+		if err := rows.Scan(&v.ID, &v.ModelName, &v.PlateNumber, &v.CapacityTons, &v.MinLicence, &v.Status); err != nil {
+			return vehicle, fmt.Errorf("listing vehicles: %w", err)
+		}
+		list = append(list, v)
+	}
+	if err := rows.Err(); err != nil {
+		return vehicle, fmt.Errorf("listing vehicles: %w", err)
+	}
+	return list, nil
 }
-func (s *VehicleStore) Create(d Vehicle) (Vehicle, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.plateTaken(d.PlateNumber, 0) {
-		return Vehicle{}, ErrPlateExists
+func (s *VehicleStore) Create(ctx context.Context, v Vehicle) (Vehicle, error) {
+	err := s.pool.QueryRow(ctx,
+		"INSERT INTO vehicles(model_name, plate_number, capacity_tons, min_licence, status) VALUES ($1, $2, $3, $4, $5) "+
+			"RETURNING id, model_name, plate_number, capacity_tons, min_licence, status",
+		v.ModelName, v.PlateNumber, v.CapacityTons, v.MinLicence, v.Status,
+	).Scan(&v.ID, &v.ModelName, &v.PlateNumber, &v.CapacityTons, &v.MinLicence, &v.Status)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "23505":
+			return Vehicle{}, ErrPlateExists
+		}
 	}
-	d.ID = s.nextID
-	s.nextID++
-	s.items[d.ID] = d
+	if err != nil {
+		return Vehicle{}, fmt.Errorf("creating vehicle: %w", err)
+	}
+	return v, nil
+}
+
+func (s *VehicleStore) Get(ctx context.Context, id int) (Vehicle, error) {
+	var v Vehicle
+	err := s.pool.QueryRow(ctx, "SELECT id, model_name, plate_number, capacity_tons,min_licence, status FROM vehicles "+
+		"WHERE id = $1", id).Scan(&v.ID, &v.ModelName, &v.PlateNumber, &v.CapacityTons, &v.MinLicence, &v.Status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Vehicle{}, ErrNotFound
+	}
+	if err != nil {
+		return Vehicle{}, fmt.Errorf("getting vehicle: %w", err)
+	}
+	return v, nil
+}
+
+func (s *VehicleStore) Update(ctx context.Context, id int, d Vehicle) (Vehicle, error) {
+	err := s.pool.QueryRow(ctx,
+		"UPDATE vehicles SET (model_name, plate_number, capacity_tons, min_licence) = ($1, $2, $3, $4) "+
+			"WHERE id = $5 RETURNING id, model_name, plate_number, capacity_tons, min_licence, status",
+		d.ModelName, d.PlateNumber, d.CapacityTons, d.MinLicence, id).Scan(&d.ID, &d.ModelName, &d.PlateNumber, &d.CapacityTons, &d.MinLicence, &d.Status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Vehicle{}, ErrNotFound
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "23505":
+			return Vehicle{}, ErrPlateExists
+		}
+	}
+	if err != nil {
+		return Vehicle{}, fmt.Errorf("updating vehicle: %w", err)
+	}
 	return d, nil
 }
-func (s *VehicleStore) Get(id int) (Vehicle, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	existing, ok := s.items[id]
-	if !ok {
-		return Vehicle{}, ErrNotFound
+
+func (s *VehicleStore) Delete(ctx context.Context, id int) error {
+	tag, err := s.pool.Exec(ctx, "DELETE FROM vehicles WHERE id = $1", id)
+	if err != nil {
+		return fmt.Errorf("deleting vehicle: %w", err)
 	}
-	return existing, nil
-}
-func (s *VehicleStore) Update(id int, d Vehicle) (Vehicle, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	existing, ok := s.items[id]
-	if !ok {
-		return Vehicle{}, ErrNotFound
-	}
-	// Свой собственный номер оставить можно, поэтому саму машину из проверки исключаем.
-	if s.plateTaken(d.PlateNumber, id) {
-		return Vehicle{}, ErrPlateExists
-	}
-	existing.ModelName = d.ModelName
-	existing.PlateNumber = d.PlateNumber
-	existing.CapacityTons = d.CapacityTons
-	existing.MinLicence = d.MinLicence
-	s.items[id] = existing
-	return existing, nil
-}
-func (s *VehicleStore) Delete(id int) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, ok := s.items[id]
-	if !ok {
+	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	delete(s.items, id)
 	return nil
 }
 

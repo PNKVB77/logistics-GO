@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
-	"strings"
 )
 
 type Vehicle struct {
@@ -21,8 +20,6 @@ func decodeVehicle(w http.ResponseWriter, r *http.Request) (Vehicle, bool) {
 	var vehicle Vehicle
 	d := json.NewDecoder(r.Body)
 	d.DisallowUnknownFields()
-	strings.ToUpper(strings.TrimSpace(vehicle.PlateNumber))
-
 	if err := d.Decode(&vehicle); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid json body")
 		return Vehicle{}, false
@@ -51,7 +48,7 @@ func (a *vehicleAPI) createVehicle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	vehicle.Status = statusAvailable
-	created, err := a.store.Create(vehicle)
+	created, err := a.store.Create(r.Context(), vehicle)
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -63,7 +60,7 @@ func (a *vehicleAPI) getVehicle(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	vehicle, err := a.store.Get(id)
+	vehicle, err := a.store.Get(r.Context(), id)
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -71,7 +68,11 @@ func (a *vehicleAPI) getVehicle(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, vehicle)
 }
 func (a *vehicleAPI) getVehicles(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, a.store.List())
+	vehicles, err := a.store.List(r.Context())
+	if err != nil {
+		writeStoreError(w, err)
+	}
+	writeJSON(w, http.StatusOK, vehicles)
 }
 func (a *vehicleAPI) updateVehicle(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseID(w, r)
@@ -82,7 +83,7 @@ func (a *vehicleAPI) updateVehicle(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	vehicle, err := a.store.Update(id, decoder)
+	vehicle, err := a.store.Update(r.Context(), id, decoder)
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -95,7 +96,7 @@ func (a *vehicleAPI) deleteVehicle(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	err := a.store.Delete(id)
+	err := a.store.Delete(r.Context(), id)
 	if err != nil {
 		writeStoreError(w, err)
 		return

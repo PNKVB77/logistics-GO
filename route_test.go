@@ -27,7 +27,7 @@ func TestCreateRoute_Status(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			h := newHandler(NewDriverStore(), NewVehicleStore(), NewRouteStore())
+			h := newTestHandler(t)
 			rec := do(t, h, http.MethodPost, "/routes", tt.body)
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status: got %d, want %d, body: %s", rec.Code, tt.wantStatus, rec.Body.String())
@@ -38,7 +38,7 @@ func TestCreateRoute_Status(t *testing.T) {
 
 // Создали → получили, сверили поля.
 func TestCreateThenGetRoute(t *testing.T) {
-	h := newHandler(NewDriverStore(), NewVehicleStore(), NewRouteStore())
+	h := newTestHandler(t)
 
 	rec := do(t, h, http.MethodPost, "/routes", `{"origin":"Москва","destination":"СПб","distance_km":700}`)
 	if rec.Code != http.StatusCreated {
@@ -70,7 +70,7 @@ func TestCreateThenGetRoute(t *testing.T) {
 
 // Ошибки получения по id.
 func TestGetRoute_Errors(t *testing.T) {
-	h := newHandler(NewDriverStore(), NewVehicleStore(), NewRouteStore())
+	h := newTestHandler(t)
 	tests := []struct {
 		name       string
 		path       string
@@ -92,7 +92,7 @@ func TestGetRoute_Errors(t *testing.T) {
 
 // Update: поля меняются, ID не меняется клиентом; проверка через GET; 404 и 400.
 func TestUpdateRoute(t *testing.T) {
-	h := newHandler(NewDriverStore(), NewVehicleStore(), NewRouteStore())
+	h := newTestHandler(t)
 
 	// Создаём.
 	rec := do(t, h, http.MethodPost, "/routes", `{"origin":"Москва","destination":"СПб","distance_km":700}`)
@@ -167,7 +167,7 @@ func TestUpdateRoute(t *testing.T) {
 
 // Delete: 204 без тела, потом 404, повторный delete 404.
 func TestDeleteRoute(t *testing.T) {
-	h := newHandler(NewDriverStore(), NewVehicleStore(), NewRouteStore())
+	h := newTestHandler(t)
 
 	rec := do(t, h, http.MethodPost, "/routes", `{"origin":"Москва","destination":"СПб","distance_km":700}`)
 	if rec.Code != http.StatusCreated {
@@ -195,7 +195,7 @@ func TestDeleteRoute(t *testing.T) {
 
 // List: пустой [] (не null), потом с данными, порядок по ID.
 func TestListRoutes(t *testing.T) {
-	h := newHandler(NewDriverStore(), NewVehicleStore(), NewRouteStore())
+	h := newTestHandler(t)
 
 	rec := do(t, h, http.MethodGet, "/routes", "")
 	if rec.Code != http.StatusOK {
@@ -245,7 +245,7 @@ func TestListRoutes(t *testing.T) {
 
 // Concurrent creates: 100 горутин → ровно 100 уникальных ID.
 func TestCreateRoute_Concurrent(t *testing.T) {
-	h := newHandler(NewDriverStore(), NewVehicleStore(), NewRouteStore())
+	h := newTestHandler(t)
 	const n = 100
 	var wg sync.WaitGroup
 	var mu sync.Mutex

@@ -44,20 +44,20 @@ func health(w http.ResponseWriter, r *http.Request) {
 
 func main() {
 	ctx, cnl := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cnl()
-	pool, err := pgxpool.New(ctx, "postgres://postgres:secret@localhost:5433/kultura_test?sslmode=disable")
+	pool, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
 	if err != nil {
 		log.Fatal("create pool:", err)
 	}
-	defer pool.Close()
+	defer cnl()
 	if err := pool.Ping(ctx); err != nil {
 		log.Fatal("ping:", err)
 	}
+	defer pool.Close()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
-	ds := NewDriverStore()
-	v := NewVehicleStore()
+	d := NewDriverStore()
+	v := NewVehicleStore(pool)
 	r := NewRouteStore()
-	handler := newHandler(ds, v, r)
+	handler := newHandler(d, v, r)
 	srv := &http.Server{
 		Handler:           logging(handler),
 		Addr:              ":8080",
