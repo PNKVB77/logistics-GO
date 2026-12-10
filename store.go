@@ -22,8 +22,12 @@ var ErrInfoExists = errors.New("full_name or phone already in use")
 // ErrOriginDestinationExists возвращается, при дубле отправитель-назначение
 var ErrOriginDestinationExists = errors.New("origin-destination already exists")
 
-// DriverStore хранит водителей в памяти.
-// Используется только через указатель (*DriverStore): копия структуры с мьютексом сломана.
+// ErrInvalidRouteId возвращается, когда id маршута ну указан или ноль.
+var ErrInvalidRouteId = errors.New("invalid route id")
+
+// ErrRouteInUse возвращается, при удаление маршута с активным заказом
+var ErrRouteInUse = errors.New("route already in use")
+
 type DriverStore struct {
 	pool *pgxpool.Pool
 }
@@ -32,6 +36,16 @@ type VehicleStore struct {
 }
 type RouteStore struct {
 	pool *pgxpool.Pool
+}
+
+type OrderStore struct {
+	pool *pgxpool.Pool
+}
+
+func NewOrderStore(pool *pgxpool.Pool) *OrderStore {
+	return &OrderStore{
+		pool: pool,
+	}
 }
 
 func NewRouteStore(pool *pgxpool.Pool) *RouteStore {
@@ -196,11 +210,11 @@ func (s *VehicleStore) Get(ctx context.Context, id int) (Vehicle, error) {
 	return v, nil
 }
 
-func (s *VehicleStore) Update(ctx context.Context, id int, d Vehicle) (Vehicle, error) {
+func (s *VehicleStore) Update(ctx context.Context, id int, v Vehicle) (Vehicle, error) {
 	err := s.pool.QueryRow(ctx,
 		"UPDATE vehicles SET (model_name, plate_number, capacity_tons, min_licence) = ($1, $2, $3, $4) "+
 			"WHERE id = $5 RETURNING id, model_name, plate_number, capacity_tons, min_licence, status",
-		d.ModelName, d.PlateNumber, d.CapacityTons, d.MinLicence, id).Scan(&d.ID, &d.ModelName, &d.PlateNumber, &d.CapacityTons, &d.MinLicence, &d.Status)
+		v.ModelName, v.PlateNumber, v.CapacityTons, v.MinLicence, id).Scan(&v.ID, &v.ModelName, &v.PlateNumber, &v.CapacityTons, &v.MinLicence, &v.Status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Vehicle{}, ErrNotFound
 	}
@@ -214,7 +228,7 @@ func (s *VehicleStore) Update(ctx context.Context, id int, d Vehicle) (Vehicle, 
 	if err != nil {
 		return Vehicle{}, fmt.Errorf("updating vehicle: %w", err)
 	}
-	return d, nil
+	return v, nil
 }
 
 func (s *VehicleStore) Delete(ctx context.Context, id int) error {
@@ -250,10 +264,10 @@ func (r *RouteStore) List(ctx context.Context) ([]Route, error) {
 	return list, nil
 }
 
-func (r *RouteStore) Create(ctx context.Context, d Route) (Route, error) {
+func (r *RouteStore) Create(ctx context.Context, rt Route) (Route, error) {
 	err := r.pool.QueryRow(ctx,
 		"INSERT INTO routes (origin, destination, distance_km) VALUES ($1, $2, $3) "+
-			"RETURNING id, origin, destination, distance_km", d.Origin, d.Destination, d.DistanceKM).Scan(&d.ID, &d.Origin, &d.Destination, &d.DistanceKM)
+			"RETURNING id, origin, destination, distance_km", rt.Origin, rt.Destination, rt.DistanceKM).Scan(&rt.ID, &rt.Origin, &rt.Destination, &rt.DistanceKM)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
 		switch pgErr.Code {
@@ -264,7 +278,7 @@ func (r *RouteStore) Create(ctx context.Context, d Route) (Route, error) {
 	if err != nil {
 		return Route{}, fmt.Errorf("creating route: %w", err)
 	}
-	return d, nil
+	return rt, nil
 }
 
 func (r *RouteStore) Get(ctx context.Context, id int) (Route, error) {
@@ -280,11 +294,11 @@ func (r *RouteStore) Get(ctx context.Context, id int) (Route, error) {
 	return route, nil
 }
 
-func (r *RouteStore) Update(ctx context.Context, id int, d Route) (Route, error) {
+func (r *RouteStore) Update(ctx context.Context, id int, rt Route) (Route, error) {
 	err := r.pool.QueryRow(ctx,
 		"UPDATE routes SET (origin, destination, distance_km) = ($1, $2, $3) "+
 			"WHERE id = $4 RETURNING id, origin, destination, distance_km",
-		d.Origin, d.Destination, d.DistanceKM, id).Scan(&d.ID, &d.Origin, &d.Destination, &d.DistanceKM)
+		rt.Origin, rt.Destination, rt.DistanceKM, id).Scan(&rt.ID, &rt.Origin, &rt.Destination, &rt.DistanceKM)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Route{}, ErrNotFound
 	}
@@ -298,13 +312,104 @@ func (r *RouteStore) Update(ctx context.Context, id int, d Route) (Route, error)
 	if err != nil {
 		return Route{}, fmt.Errorf("updating route: %w", err)
 	}
-	return d, nil
+	return rt, nil
 }
 
 func (r *RouteStore) Delete(ctx context.Context, id int) error {
 	tag, err := r.pool.Exec(ctx, "DELETE FROM routes WHERE id = $1", id)
 	if err != nil {
 		return fmt.Errorf("deleting route: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (o *OrderStore) List(ctx context.Context, status string) ([]Order, error) {
+	var order []Order
+	rows, err := o.pool.Query(ctx, "SELECT id, cargo_name, weight_tons, order_date, route_id, status FROM orders "+
+		"WHERE ($1 = '' OR status = $1) ORDER BY id ASC", status)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := make([]Order, 0)
+	for rows.Next() {
+		var ord Order
+		if err := rows.Scan(&ord.ID, &ord.CargoName, &ord.WeightTons, &ord.OrderDate, &ord.RouteID, &ord.Status); err != nil {
+			return order, fmt.Errorf("listing orders: %w", err)
+		}
+		list = append(list, ord)
+	}
+	if err := rows.Err(); err != nil {
+		return order, fmt.Errorf("listing orders: %w", err)
+	}
+	return list, nil
+}
+
+func (o *OrderStore) Create(ctx context.Context, ord Order) (Order, error) {
+	err := o.pool.QueryRow(ctx, "INSERT INTO orders (cargo_name, weight_tons, order_date, route_id, status) VALUES ($1, $2, $3, $4, $5) "+
+		"RETURNING id, cargo_name, weight_tons, order_date, route_id, status", ord.CargoName, ord.WeightTons, ord.OrderDate, ord.RouteID,
+		ord.Status).Scan(&ord.ID, &ord.CargoName, &ord.WeightTons, &ord.OrderDate, &ord.RouteID, &ord.Status)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "23503":
+			return Order{}, ErrInvalidRouteId
+		}
+	}
+	if err != nil {
+		return Order{}, fmt.Errorf("creating order: %w", err)
+	}
+	return ord, nil
+}
+
+func (o *OrderStore) Get(ctx context.Context, id int) (Order, error) {
+	var ord Order
+	err := o.pool.QueryRow(ctx, "SELECT id, cargo_name, weight_tons, order_date, route_id, status FROM orders "+
+		"WHERE id = $1", id).Scan(&ord.ID, &ord.CargoName, &ord.WeightTons, &ord.OrderDate, &ord.RouteID, &ord.Status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Order{}, ErrNotFound
+	}
+	if err != nil {
+		return Order{}, fmt.Errorf("getting order: %w", err)
+	}
+	return ord, nil
+}
+
+func (o *OrderStore) Update(ctx context.Context, id int, ord Order) (Order, error) {
+	err := o.pool.QueryRow(ctx, "UPDATE orders SET (cargo_name, weight_tons, order_date, route_id, status) = ($1, $2, $3, $4, $5) "+
+		"WHERE id = $6 RETURNING id, cargo_name, weight_tons, order_date, route_id, status", ord.CargoName,
+		ord.WeightTons, ord.OrderDate, ord.RouteID, ord.Status, id).Scan(&ord.ID, &ord.CargoName,
+		&ord.WeightTons, &ord.OrderDate, &ord.RouteID, &ord.Status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Order{}, ErrNotFound
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "23503":
+			return Order{}, ErrInvalidRouteId
+		}
+	}
+	if err != nil {
+		return Order{}, fmt.Errorf("updating order: %w", err)
+	}
+	return ord, nil
+}
+
+func (o *OrderStore) Delete(ctx context.Context, id int) error {
+	tag, err := o.pool.Exec(ctx, "DELETE FROM orders WHERE id = $1", id)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "23503":
+			return ErrRouteInUse
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("deleting order: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound

@@ -51,6 +51,7 @@ func (a *driverAPI) createDriver(w http.ResponseWriter, r *http.Request) {
 	created, err := a.store.Create(r.Context(), driver)
 	if err != nil {
 		writeStoreError(w, err)
+		return
 	}
 	writeJSON(w, http.StatusCreated, created)
 }
@@ -70,6 +71,7 @@ func (a *driverAPI) getDrivers(w http.ResponseWriter, r *http.Request) {
 	drivers, err := a.store.List(r.Context())
 	if err != nil {
 		writeStoreError(w, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, drivers)
 }
@@ -97,6 +99,7 @@ func (a *driverAPI) deleteDriver(w http.ResponseWriter, r *http.Request) {
 	err := a.store.Delete(r.Context(), id)
 	if err != nil {
 		writeStoreError(w, err)
+		return
 	}
 	w.WriteHeader(http.StatusNoContent) // у 204 нет тела. writeJSON не использую
 }

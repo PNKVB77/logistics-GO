@@ -71,6 +71,7 @@ func (a *vehicleAPI) getVehicles(w http.ResponseWriter, r *http.Request) {
 	vehicles, err := a.store.List(r.Context())
 	if err != nil {
 		writeStoreError(w, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, vehicles)
 }

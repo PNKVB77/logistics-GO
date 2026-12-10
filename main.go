@@ -57,7 +57,8 @@ func main() {
 	d := NewDriverStore(pool)
 	v := NewVehicleStore(pool)
 	r := NewRouteStore(pool)
-	handler := newHandler(d, v, r)
+	o := NewOrderStore(pool)
+	handler := newHandler(d, v, r, o)
 	srv := &http.Server{
 		Handler:           logging(handler),
 		Addr:              ":8080",

@@ -23,6 +23,10 @@ func writeStoreError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "full name or phone already exists")
 	case errors.Is(err, ErrOriginDestinationExists):
 		writeError(w, http.StatusConflict, "origin-destination already in use")
+	case errors.Is(err, ErrInvalidRouteId):
+		writeError(w, http.StatusBadRequest, "invalid route id")
+	case errors.Is(err, ErrRouteInUse):
+		writeError(w, http.StatusConflict, "route is used in orders")
 	default:
 		slog.Error("store error", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal error")

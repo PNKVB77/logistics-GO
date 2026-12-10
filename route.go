@@ -38,6 +38,7 @@ func (route *routeAPI) createRoute(w http.ResponseWriter, r *http.Request) {
 	created, err := route.store.Create(r.Context(), d)
 	if err != nil {
 		writeStoreError(w, err)
+		return
 	}
 	writeJSON(w, http.StatusCreated, created)
 }
@@ -57,6 +58,7 @@ func (route *routeAPI) getRoutes(w http.ResponseWriter, r *http.Request) {
 	rt, err := route.store.List(r.Context())
 	if err != nil {
 		writeStoreError(w, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, rt)
 }
@@ -81,7 +83,6 @@ func (route *routeAPI) deleteRoute(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// TODO: Удаление запрещено, если маршрут используется в заказах
 	err := route.store.Delete(r.Context(), id)
 	if err != nil {
 		writeStoreError(w, err)

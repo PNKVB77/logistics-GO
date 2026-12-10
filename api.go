@@ -16,15 +16,20 @@ type routeAPI struct {
 	store *RouteStore
 }
 
+type orderAPI struct {
+	store *OrderStore
+}
+
 // newHandler собирает ОДИН роутер на всё приложение: один сервер, один mux.
 // Здесь регистрируется то, что общее (health), а маршруты каждой сущности
 // добавляют свои функции register... Routes.
-func newHandler(d *DriverStore, v *VehicleStore, r *RouteStore) http.Handler {
+func newHandler(d *DriverStore, v *VehicleStore, r *RouteStore, o *OrderStore) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", health)
 	registerDriverHandler(mux, d)
 	registerVehicleHandler(mux, v)
 	registerRouteHandler(mux, r)
+	registerOrderHandler(mux, o)
 	return mux
 }
 func registerDriverHandler(mux *http.ServeMux, store *DriverStore) {
@@ -52,4 +57,13 @@ func registerRouteHandler(mux *http.ServeMux, store *RouteStore) {
 	mux.HandleFunc("GET /routes", api.getRoutes)
 	mux.HandleFunc("PUT /routes/{id}", api.updateRoute)
 	mux.HandleFunc("DELETE /routes/{id}", api.deleteRoute)
+}
+
+func registerOrderHandler(mux *http.ServeMux, store *OrderStore) {
+	api := orderAPI{store: store}
+	mux.HandleFunc("POST /orders", api.createOrder)
+	mux.HandleFunc("GET /orders/{id}", api.getOrder)
+	mux.HandleFunc("GET /orders", api.getOrders)
+	mux.HandleFunc("PUT /orders/{id}", api.updateOrder)
+	mux.HandleFunc("DELETE /orders/{id}", api.deleteOrder)
 }
