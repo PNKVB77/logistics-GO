@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -144,6 +145,7 @@ func seedMinimal(t *testing.T, pool *pgxpool.Pool, driverStatus string, restUnti
 	).Scan(&vehicleID); err != nil {
 		t.Fatalf("seed vehicle: %v", err)
 	}
+
 	return orderID, driverID, vehicleID
 }
 
@@ -347,6 +349,332 @@ func TestTripStore_Assign(t *testing.T) {
 			want := state{order: "assigned", driver: "on_trip", vehicle: "on_trip", trips: before.trips + 1}
 			if after != want {
 				t.Fatalf("state: got %+v, want %+v", after, want)
+			}
+		})
+	}
+}
+func seedAssignedTrip(t *testing.T, pool *pgxpool.Pool) (tripID int, in AssignInput) {
+	t.Helper()
+	o, d, v := seedMinimal(t, pool, "available", nil)
+	in = newInput(o, d, v)
+	trip, err := NewTripStore(pool).Assign(context.Background(), in)
+	if err != nil {
+		t.Fatalf("seed Assign: %v", err)
+	}
+	return trip.ID, in
+}
+func TestTripStore_Start(t *testing.T) {
+	tests := []struct {
+		name    string
+		prepare func(t *testing.T, pool *pgxpool.Pool) int
+		wantErr error
+	}{
+		{
+			name: "success from assigned",
+			prepare: func(t *testing.T, pool *pgxpool.Pool) int {
+				id, _ := seedAssignedTrip(t, pool)
+				return id
+			},
+		},
+		{
+			name: "not found",
+			prepare: func(t *testing.T, pool *pgxpool.Pool) int {
+				return 99999
+			},
+			wantErr: ErrNotFound,
+		},
+		{
+			name: "invalid transition: already in_progress",
+			prepare: func(t *testing.T, pool *pgxpool.Pool) int {
+				id, _ := seedAssignedTrip(t, pool)
+				if _, err := NewTripStore(pool).Start(context.Background(), id); err != nil {
+					t.Fatalf("pre-start: %v", err)
+				}
+				return id
+
+			},
+			wantErr: ErrInvalidTransition,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pool := testPool(t)
+			store := NewTripStore(pool)
+			tripID := tt.prepare(t, pool)
+
+			var in AssignInput
+			_ = pool.QueryRow(context.Background(),
+				`SELECT order_id, driver_id, vehicle_id FROM trips WHERE id = $1`, tripID).Scan(&in.OrderID, &in.DriverID, &in.VehicleID)
+			before := snapshot(t, pool, in)
+			trip, err := store.Start(context.Background(), tripID)
+			after := snapshot(t, pool, in)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("error: got %v, want %v", err, tt.wantErr)
+				}
+				if after != before {
+					t.Fatalf("state changed after error: before=%+v after=%+v", before, after)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if trip.Status != statusInProgress {
+				t.Fatalf("trip status: %q", trip.Status)
+			}
+			want := state{
+				order:   "in_progress",
+				driver:  "on_trip",
+				vehicle: "on_trip",
+				trips:   before.trips,
+			}
+			if after != want {
+				t.Fatalf("state: got %+v, want %+v", after, want)
+			}
+		})
+	}
+}
+func TestTripStore_Cancel(t *testing.T) {
+	tests := []struct {
+		name    string
+		prepare func(t *testing.T, pool *pgxpool.Pool) (int, AssignInput)
+		wantErr error
+	}{
+		{
+			name: "cancel assigned",
+			prepare: func(t *testing.T, pool *pgxpool.Pool) (int, AssignInput) {
+				return seedAssignedTrip(t, pool)
+			},
+		},
+		{
+			name: "cancel in_progress",
+			prepare: func(t *testing.T, pool *pgxpool.Pool) (int, AssignInput) {
+				id, in := seedAssignedTrip(t, pool)
+				if _, err := NewTripStore(pool).Start(context.Background(), id); err != nil {
+					t.Fatalf("start: %v", err)
+				}
+				return id, in
+			},
+		},
+		{
+			name: "cancel done - invalid",
+			prepare: func(t *testing.T, pool *pgxpool.Pool) (int, AssignInput) {
+				id, in := seedAssignedTrip(t, pool)
+				store := NewTripStore(pool)
+				if _, err := store.Start(context.Background(), id); err != nil {
+					t.Fatalf("start: %v", err)
+				}
+				if _, err := store.Complete(context.Background(), id); err != nil {
+					t.Fatalf("complete: %v", err)
+				}
+				return id, in
+			},
+			wantErr: ErrInvalidTransition,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pool := testPool(t)
+			store := NewTripStore(pool)
+			tripID, in := tt.prepare(t, pool)
+			before := snapshot(t, pool, in)
+
+			trip, err := store.Cancel(context.Background(), tripID)
+			after := snapshot(t, pool, in)
+
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("error: got %v, want %v", err, tt.wantErr)
+				}
+				if after != before {
+					t.Fatalf("state changed after error: before=%+v after=%+v", before, after)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if trip.Status != "cancelled" {
+				t.Fatalf("trip status: %q", trip.Status)
+			}
+			want := state{order: "new", driver: "available", vehicle: "available", trips: before.trips}
+			if after != want {
+				t.Fatalf("state: got %+v, want %+v", after, want)
+			}
+		})
+	}
+}
+
+// --- Гонки ---
+func TestTripStore_Assign_RaceOneDriverManyOrders(t *testing.T) {
+	pool := testPool(t)
+	store := NewTripStore(pool)
+	ctx := context.Background()
+
+	const n = 20
+	// один водитель
+	_, driverID, _ := seedMinimal(t, pool, "available", nil)
+
+	inputs := make([]AssignInput, n)
+	for i := 0; i < n; i++ {
+		// свой заказ + своя машина на каждую горутину
+		var routeID, orderID, vehicleID int
+		if err := pool.QueryRow(ctx,
+			`INSERT INTO routes (origin, destination, distance_km) VALUES ($1,'B',100) RETURNING id`,
+			"R"+itoa(i),
+		).Scan(&routeID); err != nil {
+			t.Fatalf("route: %v", err)
+		}
+		if err := pool.QueryRow(ctx,
+			`INSERT INTO orders (cargo_name, weight_tons, order_date, route_id, status)
+			 VALUES ('Cargo', 5, '2026-12-22', $1, 'new') RETURNING id`, routeID,
+		).Scan(&orderID); err != nil {
+			t.Fatalf("order: %v", err)
+		}
+		if err := pool.QueryRow(ctx,
+			`INSERT INTO vehicles (model_name, plate_number, capacity_tons, min_licence, status)
+			 VALUES ('V', $1, 20, 'B', 'available') RETURNING id`, "P"+itoa(i),
+		).Scan(&vehicleID); err != nil {
+			t.Fatalf("vehicle: %v", err)
+		}
+		inputs[i] = newInput(orderID, driverID, vehicleID)
+	}
+
+	var (
+		mu      sync.Mutex
+		okCount int
+		busy    int
+		other   int
+	)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(in AssignInput) {
+			defer wg.Done()
+			_, err := store.Assign(ctx, in)
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err == nil:
+				okCount++
+			case errors.Is(err, ErrDriverBusy):
+				busy++
+			default:
+				other++
+			}
+		}(inputs[i])
+	}
+	wg.Wait()
+
+	if okCount != 1 {
+		t.Fatalf("success: got %d, want 1", okCount)
+	}
+	if busy != n-1 {
+		t.Fatalf("ErrDriverBusy: got %d, want %d (other=%d)", busy, n-1, other)
+	}
+}
+
+func TestTripStore_Assign_RaceOneOrderManyDrivers(t *testing.T) {
+	pool := testPool(t)
+	store := NewTripStore(pool)
+	ctx := context.Background()
+
+	const n = 20
+	orderID, _, vehicleID := seedMinimal(t, pool, "available", nil)
+
+	driverIDs := make([]int, n)
+	// первый водитель уже из seedMinimal — переиспользуем vehicle, разных водителей
+	for i := 0; i < n; i++ {
+		if err := pool.QueryRow(ctx,
+			`INSERT INTO drivers (full_name, phone, licence_category, status)
+			 VALUES ($1, $2, 'CE', 'available') RETURNING id`,
+			"D"+itoa(i), "7900"+itoa(1000000+i),
+		).Scan(&driverIDs[i]); err != nil {
+			t.Fatalf("driver: %v", err)
+		}
+	}
+
+	var (
+		mu      sync.Mutex
+		okCount int
+		notNew  int
+		other   int
+	)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(driverID int) {
+			defer wg.Done()
+			_, err := store.Assign(ctx, newInput(orderID, driverID, vehicleID))
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err == nil:
+				okCount++
+			case errors.Is(err, ErrOrderNotNew):
+				notNew++
+			default:
+				other++
+			}
+		}(driverIDs[i])
+	}
+	wg.Wait()
+
+	if okCount != 1 {
+		t.Fatalf("success: got %d, want 1 (other=%d)", okCount, other)
+	}
+	// остальные — OrderNotNew; часть может поймать ErrVehicleBusy, если проверка машины
+	// успеет раньше — тогда ослабь: okCount==1 && notNew+other==n-1
+	if notNew+other != n-1 {
+		t.Fatalf("failures: notNew=%d other=%d, want sum %d", notNew, other, n-1)
+	}
+}
+
+func TestTripStore_StartCancel_Race(t *testing.T) {
+	const rounds = 30
+	for round := 0; round < rounds; round++ {
+		t.Run("round_"+itoa(round), func(t *testing.T) {
+			pool := testPool(t)
+			store := NewTripStore(pool)
+			tripID, in := seedAssignedTrip(t, pool)
+			ctx := context.Background()
+
+			var wg sync.WaitGroup
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				_, _ = store.Start(ctx, tripID)
+			}()
+			go func() {
+				defer wg.Done()
+				_, _ = store.Cancel(ctx, tripID)
+			}()
+			wg.Wait()
+
+			after := snapshot(t, pool, in)
+			var tripStatus string
+			if err := pool.QueryRow(ctx,
+				`SELECT status FROM trips WHERE id = $1`, tripID,
+			).Scan(&tripStatus); err != nil {
+				t.Fatalf("trip status: %v", err)
+			}
+
+			// Мир A: Cancel победил
+			worldCancel := tripStatus == "cancelled" &&
+				after.order == "new" &&
+				after.driver == "available" &&
+				after.vehicle == "available"
+
+			// Мир B: Start победил
+			worldStart := tripStatus == "in_progress" &&
+				after.order == "in_progress" &&
+				after.driver == "on_trip" &&
+				after.vehicle == "on_trip"
+
+			if !worldCancel && !worldStart {
+				t.Fatalf("mixed/invalid state: trip=%s snapshot=%+v", tripStatus, after)
 			}
 		})
 	}
