@@ -31,6 +31,9 @@ var ErrRouteInUse = errors.New("route already in use")
 
 type TripRepo interface {
 	Assign(ctx context.Context, in AssignInput) (Trip, error)
+	Start(ctx context.Context, tripID int) (Trip, error)
+	Cancel(ctx context.Context, tripID int) (Trip, error)
+	Complete(ctx context.Context, tripID int) (Trip, error)
 }
 type DriverStore struct {
 	pool *pgxpool.Pool
@@ -509,6 +512,141 @@ func (t *TripStore) Assign(ctx context.Context, in AssignInput) (Trip, error) {
 			return fmt.Errorf("update vehicle: %w", err)
 		}
 
+		return nil
+	})
+	if err != nil {
+		return Trip{}, err
+	}
+	return trip, nil
+}
+func (t *TripStore) Start(ctx context.Context, tripID int) (Trip, error) {
+	var trip Trip
+	err := pgx.BeginFunc(ctx, t.pool, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, "SELECT order_id, driver_id, vehicle_id, status FROM trips WHERE id = $1 FOR UPDATE", tripID).Scan(&trip.OrderID,
+			&trip.DriverID, &trip.VehicleID, &trip.Status)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("locking trip: %w", err)
+		}
+		if trip.Status != "assigned" {
+			return ErrInvalidTransition
+		}
+		trip.ID = tripID
+
+		err = tx.QueryRow(ctx, "UPDATE trips SET (status, started_at) = ('in_progress', $2) WHERE id = $1 "+
+			"RETURNING id, order_id, driver_id, vehicle_id, trip_date, status, notes, started_at", tripID, t.now()).Scan(&trip.ID, &trip.OrderID, &trip.DriverID,
+			&trip.VehicleID, &trip.TripDate, &trip.Status, &trip.Notes, &trip.StartedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("update trip: %w", err)
+		}
+		_, err = tx.Exec(ctx, "UPDATE orders SET status = 'in_progress' WHERE id = $1", trip.OrderID)
+		if err != nil {
+			return fmt.Errorf("update order: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return Trip{}, err
+	}
+	return trip, nil
+}
+func (t *TripStore) Complete(ctx context.Context, tripID int) (Trip, error) {
+	var trip Trip
+	err := pgx.BeginFunc(ctx, t.pool, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, "SELECT order_id, driver_id, vehicle_id, status FROM trips WHERE id = $1 FOR UPDATE", tripID).Scan(&trip.OrderID,
+			&trip.DriverID, &trip.VehicleID, &trip.Status)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("locking trip: %w", err)
+		}
+		if trip.Status != "in_progress" {
+			return ErrInvalidTransition
+		}
+		trip.ID = tripID
+
+		var distance float64
+		err = tx.QueryRow(ctx, "SELECT r.distance_km FROM orders AS o JOIN routes AS r ON r.id = o.route_id WHERE o.id = $1", trip.OrderID).Scan(&distance)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("fetching distance: %w", err)
+		}
+		restUntil := t.now().Add(restCalculation(distance))
+		err = tx.QueryRow(ctx,
+			"UPDATE trips SET status = 'done' WHERE id = $1 "+
+				"RETURNING id, order_id, driver_id, vehicle_id, trip_date, status, notes, started_at",
+			tripID).Scan(&trip.ID, &trip.OrderID, &trip.DriverID, &trip.VehicleID,
+			&trip.TripDate, &trip.Status, &trip.Notes, &trip.StartedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("updating trip: %w", err)
+		}
+		_, err = tx.Exec(ctx, "UPDATE orders SET status = 'done' WHERE id = $1", trip.OrderID)
+		if err != nil {
+			return fmt.Errorf("update order: %w", err)
+		}
+		_, err = tx.Exec(ctx, "UPDATE drivers SET (status, rest_until) = ('resting', $2) WHERE id = $1", trip.DriverID, restUntil)
+		if err != nil {
+			return fmt.Errorf("update driver: %w", err)
+		}
+		_, err = tx.Exec(ctx, "UPDATE vehicles SET status = 'available' WHERE id = $1", trip.VehicleID)
+		if err != nil {
+			return fmt.Errorf("update vehicle: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return Trip{}, err
+	}
+	return trip, nil
+}
+
+func (t *TripStore) Cancel(ctx context.Context, tripID int) (Trip, error) {
+	var trip Trip
+	err := pgx.BeginFunc(ctx, t.pool, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, "SELECT order_id, driver_id, vehicle_id, status FROM trips WHERE id = $1 FOR UPDATE", tripID).Scan(&trip.OrderID,
+			&trip.DriverID, &trip.VehicleID, &trip.Status)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("locking trip: %w", err)
+		}
+		if trip.Status == "done" || trip.Status == "cancelled" {
+			return ErrInvalidTransition
+		}
+		trip.ID = tripID
+
+		err = tx.QueryRow(ctx,
+			"UPDATE trips SET status = 'cancelled' WHERE id = $1 "+
+				"RETURNING id, order_id, driver_id, vehicle_id, trip_date, status, notes, started_at",
+			tripID).Scan(&trip.ID, &trip.OrderID, &trip.DriverID, &trip.VehicleID,
+			&trip.TripDate, &trip.Status, &trip.Notes, &trip.StartedAt)
+		if err != nil {
+			return fmt.Errorf("update trip: %w", err)
+		}
+		_, err = tx.Exec(ctx, "UPDATE orders SET status = 'new' WHERE id = $1", trip.OrderID)
+		if err != nil {
+			return fmt.Errorf("update order: %w", err)
+		}
+		_, err = tx.Exec(ctx, "UPDATE drivers SET status = 'available' WHERE id = $1", trip.DriverID)
+		if err != nil {
+			return fmt.Errorf("update driver: %w", err)
+		}
+		_, err = tx.Exec(ctx, "UPDATE vehicles SET status = 'available' WHERE id = $1", trip.VehicleID)
+		if err != nil {
+			return fmt.Errorf("update vehicle: %w", err)
+		}
 		return nil
 	})
 	if err != nil {
