@@ -21,10 +21,10 @@ func do(t *testing.T, h http.Handler, method, path, body string) *httptest.Respo
 	return rec
 }
 
-// newTestHandler поднимает настоящий VehicleStore на Postgres.
+// newTestHandler поднимает настоящий ...Store на Postgres.
 // - берёт DSN из TEST_DATABASE_URL
 // - Skip, если переменная пустая
-// - TRUNCATE vehicles RESTART IDENTITY CASCADE
+// - TRUNCATE ... RESTART IDENTITY CASCADE
 // - t.Cleanup закрывает пул
 func newTestHandler(t *testing.T) http.Handler {
 	t.Helper()
@@ -42,9 +42,29 @@ func newTestHandler(t *testing.T) http.Handler {
 	t.Cleanup(func() { pool.Close() })
 
 	// Чистая таблица + сброс sequence, чтобы ID начинались с 1.
-	if _, err := pool.Exec(ctx, `TRUNCATE drivers, vehicles, routes, orders RESTART IDENTITY CASCADE`); err != nil {
-		t.Fatalf("truncate vehicles: %v", err)
+	if _, err := pool.Exec(ctx, `TRUNCATE drivers, vehicles, routes, orders, trips RESTART IDENTITY CASCADE`); err != nil {
+		t.Fatalf("truncate tables: %v", err)
 	}
 
-	return newHandler(NewDriverStore(pool), NewVehicleStore(pool), NewRouteStore(pool), NewOrderStore(pool))
+	return newHandler(NewDriverStore(pool), NewVehicleStore(pool), NewRouteStore(pool), NewOrderStore(pool), NewTripStore(pool))
+}
+
+func testPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL is not set; skipping integration tests")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { pool.Close() })
+
+	if _, err := pool.Exec(ctx,
+		`TRUNCATE drivers, vehicles, routes, orders, trips RESTART IDENTITY CASCADE`); err != nil {
+		t.Fatalf("truncate: %v", err)
+	}
+	return pool
 }

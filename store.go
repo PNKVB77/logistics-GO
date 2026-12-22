@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -28,6 +29,9 @@ var ErrInvalidRouteId = errors.New("invalid route id")
 // ErrRouteInUse возвращается, при удаление маршута с активным заказом
 var ErrRouteInUse = errors.New("route already in use")
 
+type TripRepo interface {
+	Assign(ctx context.Context, in AssignInput) (Trip, error)
+}
 type DriverStore struct {
 	pool *pgxpool.Pool
 }
@@ -40,6 +44,18 @@ type RouteStore struct {
 
 type OrderStore struct {
 	pool *pgxpool.Pool
+}
+
+type TripStore struct {
+	pool *pgxpool.Pool
+	now  func() time.Time
+}
+
+func NewTripStore(pool *pgxpool.Pool) *TripStore {
+	return &TripStore{
+		pool: pool,
+		now:  time.Now,
+	}
 }
 
 func NewOrderStore(pool *pgxpool.Pool) *OrderStore {
@@ -415,4 +431,88 @@ func (o *OrderStore) Delete(ctx context.Context, id int) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+func (t *TripStore) Assign(ctx context.Context, in AssignInput) (Trip, error) {
+	var trip Trip
+	err := pgx.BeginFunc(ctx, t.pool, func(tx pgx.Tx) error {
+		var orderStatus string
+		var weightTons float64
+		err := tx.QueryRow(ctx,
+			"SELECT status, weight_tons FROM orders WHERE id = $1 FOR UPDATE ", in.OrderID).Scan(&orderStatus, &weightTons)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("locking order: %w", err)
+		}
+		if orderStatus != "new" {
+			return ErrOrderNotNew
+		}
+
+		var driverStatus string
+		var licenceCategory string
+		var restUntil *time.Time
+		err = tx.QueryRow(ctx,
+			"SELECT status, licence_category, rest_until FROM drivers WHERE id = $1 FOR UPDATE ", in.DriverID).Scan(
+			&driverStatus, &licenceCategory, &restUntil)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("locking driver: %w", err)
+		}
+		driverFree := driverStatus == "available" ||
+			(driverStatus == "resting" && restUntil != nil && !restUntil.After(t.now()))
+		if !driverFree {
+			return ErrDriverBusy
+		}
+		var vehicleStatus string
+		var minLicence string
+		var capacityTons float64
+		err = tx.QueryRow(ctx,
+			"SELECT status, capacity_tons, min_licence FROM vehicles WHERE id = $1 FOR UPDATE ", in.VehicleID).Scan(&vehicleStatus,
+			&capacityTons, &minLicence)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("locking vehicle: %w", err)
+		}
+		if vehicleStatus != "available" {
+			return ErrVehicleBusy
+		}
+		if weightTons > capacityTons {
+			return ErrOverCapacity
+		}
+		if !isValidLicence(licenceCategory, minLicence) {
+			return ErrLicenceTooLow
+		}
+
+		err = tx.QueryRow(ctx, "INSERT INTO trips (order_id, driver_id, vehicle_id, trip_date, status) VALUES ($1, $2, $3, $4, 'assigned') "+
+			"RETURNING id, order_id, driver_id, vehicle_id, trip_date, status, notes, started_at", in.OrderID, in.DriverID, in.VehicleID, in.TripDate).Scan(&trip.ID, &trip.OrderID, &trip.DriverID,
+			&trip.VehicleID, &trip.TripDate, &trip.Status, &trip.Notes, &trip.StartedAt)
+		if err != nil {
+			return fmt.Errorf("creating trip: %w", err)
+		}
+
+		_, err = tx.Exec(ctx, "UPDATE orders SET status = 'assigned' WHERE id = $1", in.OrderID)
+		if err != nil {
+			return fmt.Errorf("update order: %w", err)
+		}
+		_, err = tx.Exec(ctx, "UPDATE drivers SET status = 'on_trip' WHERE id = $1", in.DriverID)
+		if err != nil {
+			return fmt.Errorf("update driver: %w", err)
+		}
+		_, err = tx.Exec(ctx, "UPDATE vehicles SET status = 'on_trip' WHERE id = $1", in.VehicleID)
+		if err != nil {
+			return fmt.Errorf("update vehicle: %w", err)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return Trip{}, err
+	}
+	return trip, nil
 }
