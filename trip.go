@@ -30,6 +30,7 @@ const (
 	statusInProgress = "in_progress"
 	statusDone       = "done"
 	statusCancelled  = "cancelled"
+	statusOnTrip     = "on_trip"
 )
 
 var (
