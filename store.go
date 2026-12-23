@@ -34,6 +34,8 @@ type TripRepo interface {
 	Start(ctx context.Context, tripID int) (Trip, error)
 	Cancel(ctx context.Context, tripID int) (Trip, error)
 	Complete(ctx context.Context, tripID int) (Trip, error)
+	Get(ctx context.Context, id int) (Trip, error)
+	List(ctx context.Context, state string) ([]Trip, error)
 }
 type DriverStore struct {
 	pool *pgxpool.Pool
@@ -653,4 +655,50 @@ func (t *TripStore) Cancel(ctx context.Context, tripID int) (Trip, error) {
 		return Trip{}, err
 	}
 	return trip, nil
+}
+func (t *TripStore) Get(ctx context.Context, id int) (Trip, error) {
+	var trip Trip
+	err := t.pool.QueryRow(ctx,
+		`SELECT id, order_id, driver_id, vehicle_id, trip_date, status, notes, started_at, created_at
+		 FROM trips WHERE id = $1`, id,
+	).Scan(
+		&trip.ID, &trip.OrderID, &trip.DriverID, &trip.VehicleID,
+		&trip.TripDate, &trip.Status, &trip.Notes, &trip.StartedAt, &trip.CreatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Trip{}, ErrNotFound
+	}
+	if err != nil {
+		return Trip{}, fmt.Errorf("getting trip: %w", err)
+	}
+	return trip, nil
+}
+
+func (t *TripStore) List(ctx context.Context, status string) ([]Trip, error) {
+	rows, err := t.pool.Query(ctx,
+		`SELECT id, order_id, driver_id, vehicle_id, trip_date, status, notes, started_at, created_at
+		 FROM trips
+		 WHERE ($1 = '' OR status = $1)
+		 ORDER BY id ASC`, status,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("listing trips: %w", err)
+	}
+	defer rows.Close()
+
+	list := make([]Trip, 0)
+	for rows.Next() {
+		var trip Trip
+		if err := rows.Scan(
+			&trip.ID, &trip.OrderID, &trip.DriverID, &trip.VehicleID,
+			&trip.TripDate, &trip.Status, &trip.Notes, &trip.StartedAt, &trip.CreatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scanning trip: %w", err)
+		}
+		list = append(list, trip)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating trips: %w", err)
+	}
+	return list, nil
 }
