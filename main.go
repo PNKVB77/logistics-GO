@@ -44,7 +44,7 @@ func health(w http.ResponseWriter, r *http.Request) {
 
 func main() {
 	ctx, cnl := context.WithTimeout(context.Background(), 5*time.Second)
-	pool, err := pgxpool.New(ctx, os.Getenv("TEST_DATABASE_URL"))
+	pool, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
 	if err != nil {
 		log.Fatal("create pool:", err)
 	}

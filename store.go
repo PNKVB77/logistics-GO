@@ -536,7 +536,7 @@ func (t *TripStore) Assign(ctx context.Context, in AssignInput) (Trip, error) {
 func (t *TripStore) Start(ctx context.Context, tripID int) (Trip, error) {
 	var trip Trip
 	err := pgx.BeginFunc(ctx, t.pool, func(tx pgx.Tx) error {
-		err := scanTrip(tx.QueryRow(ctx, "SELECT order_id, driver_id, vehicle_id, status FROM trips WHERE id = $1 FOR UPDATE", tripID), &trip)
+		err := scanTrip(tx.QueryRow(ctx, "SELECT "+tripColumns+" FROM trips WHERE id = $1 FOR UPDATE", tripID), &trip)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -546,8 +546,6 @@ func (t *TripStore) Start(ctx context.Context, tripID int) (Trip, error) {
 		if trip.Status != "assigned" {
 			return ErrInvalidTransition
 		}
-		trip.ID = tripID
-
 		err = scanTrip(tx.QueryRow(ctx, "UPDATE trips SET (status, started_at) = ('in_progress', $2) WHERE id = $1 "+
 			"RETURNING "+tripColumns+"", tripID, t.now()), &trip)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -570,7 +568,7 @@ func (t *TripStore) Start(ctx context.Context, tripID int) (Trip, error) {
 func (t *TripStore) Complete(ctx context.Context, tripID int) (Trip, error) {
 	var trip Trip
 	err := pgx.BeginFunc(ctx, t.pool, func(tx pgx.Tx) error {
-		err := scanTrip(tx.QueryRow(ctx, "SELECT order_id, driver_id, vehicle_id, status FROM trips WHERE id = $1 FOR UPDATE", tripID), &trip)
+		err := scanTrip(tx.QueryRow(ctx, "SELECT "+tripColumns+" FROM trips WHERE id = $1 FOR UPDATE", tripID), &trip)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -580,8 +578,6 @@ func (t *TripStore) Complete(ctx context.Context, tripID int) (Trip, error) {
 		if trip.Status != "in_progress" {
 			return ErrInvalidTransition
 		}
-		trip.ID = tripID
-
 		var distance float64
 		err = tx.QueryRow(ctx, "SELECT r.distance_km FROM orders AS o JOIN routes AS r ON r.id = o.route_id WHERE o.id = $1", trip.OrderID).Scan(&distance)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -624,7 +620,7 @@ func (t *TripStore) Complete(ctx context.Context, tripID int) (Trip, error) {
 func (t *TripStore) Cancel(ctx context.Context, tripID int) (Trip, error) {
 	var trip Trip
 	err := pgx.BeginFunc(ctx, t.pool, func(tx pgx.Tx) error {
-		err := scanTrip(tx.QueryRow(ctx, "SELECT order_id, driver_id, vehicle_id, status FROM trips WHERE id = $1 FOR UPDATE", tripID), &trip)
+		err := scanTrip(tx.QueryRow(ctx, "SELECT "+tripColumns+" FROM trips WHERE id = $1 FOR UPDATE", tripID), &trip)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -634,8 +630,6 @@ func (t *TripStore) Cancel(ctx context.Context, tripID int) (Trip, error) {
 		if trip.Status == "done" || trip.Status == "cancelled" {
 			return ErrInvalidTransition
 		}
-		trip.ID = tripID
-
 		err = scanTrip(tx.QueryRow(ctx,
 			"UPDATE trips SET status = 'cancelled' WHERE id = $1 "+
 				"RETURNING "+tripColumns+"",
@@ -689,10 +683,7 @@ func (t *TripStore) List(ctx context.Context, status string) ([]Trip, error) {
 	list := make([]Trip, 0)
 	for rows.Next() {
 		var trip Trip
-		if err := rows.Scan(
-			&trip.ID, &trip.OrderID, &trip.DriverID, &trip.VehicleID,
-			&trip.TripDate, &trip.Status, &trip.Notes, &trip.StartedAt, &trip.CreatedAt,
-		); err != nil {
+		if err := scanTrip(rows, &trip); err != nil {
 			return nil, fmt.Errorf("scanning trip: %w", err)
 		}
 		list = append(list, trip)
