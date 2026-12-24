@@ -101,8 +101,8 @@ func newTripEngine(store TripService) *gin.Engine {
 	engine.POST("/trips", assignTrip(store))
 	engine.GET("/trips", listTrips(store))
 	engine.GET("/trips/:id", tripByID(store.Get, http.StatusOK))
-	engine.POST("/trips/:id/start", tripByID(store.Start, http.StatusOK))
-	engine.POST("/trips/:id/complete", tripByID(store.Complete, http.StatusOK))
-	engine.POST("/trips/:id/cancel", tripByID(store.Cancel, http.StatusOK))
+	engine.POST("/trips/:id/start", tripAction(store.Start, false))
+	engine.POST("/trips/:id/complete", tripAction(store.Complete, false))
+	engine.POST("/trips/:id/cancel", tripAction(store.Cancel, true))
 	return engine
 }

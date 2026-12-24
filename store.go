@@ -508,7 +508,7 @@ func (t *TripStore) Assign(ctx context.Context, in AssignInput) (Trip, error) {
 		}
 
 		err = scanTrip(tx.QueryRow(ctx, "INSERT INTO trips (order_id, driver_id, vehicle_id, trip_date, status) VALUES ($1, $2, $3, $4, 'assigned') "+
-			"RETURNING "+tripColumns+"", in.OrderID, in.DriverID, in.VehicleID, in.TripDate), &trip)
+			"RETURNING "+tripColumns+"", in.OrderID, in.DriverID, in.VehicleID, in.TripDate, in.Notes), &trip)
 		if err != nil {
 			return fmt.Errorf("creating trip: %w", err)
 		}
@@ -535,6 +535,7 @@ func (t *TripStore) Assign(ctx context.Context, in AssignInput) (Trip, error) {
 }
 func (t *TripStore) Start(ctx context.Context, tripID int) (Trip, error) {
 	var trip Trip
+	var notes string
 	err := pgx.BeginFunc(ctx, t.pool, func(tx pgx.Tx) error {
 		err := scanTrip(tx.QueryRow(ctx, "SELECT "+tripColumns+" FROM trips WHERE id = $1 FOR UPDATE", tripID), &trip)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -546,8 +547,8 @@ func (t *TripStore) Start(ctx context.Context, tripID int) (Trip, error) {
 		if trip.Status != "assigned" {
 			return ErrInvalidTransition
 		}
-		err = scanTrip(tx.QueryRow(ctx, "UPDATE trips SET (status, started_at) = ('in_progress', $2) WHERE id = $1 "+
-			"RETURNING "+tripColumns+"", tripID, t.now()), &trip)
+		err = scanTrip(tx.QueryRow(ctx, "UPDATE trips SET status = 'in_progress', started_at = $2, notes = COALESCE($3, notes) WHERE id = $1 "+
+			"RETURNING "+tripColumns, tripID, t.now(), notes), &trip)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -567,6 +568,7 @@ func (t *TripStore) Start(ctx context.Context, tripID int) (Trip, error) {
 }
 func (t *TripStore) Complete(ctx context.Context, tripID int) (Trip, error) {
 	var trip Trip
+	var notes string
 	err := pgx.BeginFunc(ctx, t.pool, func(tx pgx.Tx) error {
 		err := scanTrip(tx.QueryRow(ctx, "SELECT "+tripColumns+" FROM trips WHERE id = $1 FOR UPDATE", tripID), &trip)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -588,9 +590,8 @@ func (t *TripStore) Complete(ctx context.Context, tripID int) (Trip, error) {
 		}
 		restUntil := t.now().Add(restCalculation(distance))
 		err = scanTrip(tx.QueryRow(ctx,
-			"UPDATE trips SET status = 'done' WHERE id = $1 "+
-				"RETURNING "+tripColumns+"",
-			tripID), &trip)
+			"UPDATE trips SET status = 'done', notes = COALESCE($2, notes) WHERE id = $1 "+
+				"RETURNING "+tripColumns, tripID, notes), &trip)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -619,6 +620,7 @@ func (t *TripStore) Complete(ctx context.Context, tripID int) (Trip, error) {
 
 func (t *TripStore) Cancel(ctx context.Context, tripID int) (Trip, error) {
 	var trip Trip
+	var notes string
 	err := pgx.BeginFunc(ctx, t.pool, func(tx pgx.Tx) error {
 		err := scanTrip(tx.QueryRow(ctx, "SELECT "+tripColumns+" FROM trips WHERE id = $1 FOR UPDATE", tripID), &trip)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -631,9 +633,8 @@ func (t *TripStore) Cancel(ctx context.Context, tripID int) (Trip, error) {
 			return ErrInvalidTransition
 		}
 		err = scanTrip(tx.QueryRow(ctx,
-			"UPDATE trips SET status = 'cancelled' WHERE id = $1 "+
-				"RETURNING "+tripColumns+"",
-			tripID), &trip)
+			"UPDATE trips SET status = 'cancelled', notes = COALESCE($2, notes) WHERE id = $1 "+
+				"RETURNING "+tripColumns, tripID, notes), &trip)
 		if err != nil {
 			return fmt.Errorf("update trip: %w", err)
 		}

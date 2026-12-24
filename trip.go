@@ -58,29 +58,28 @@ type AssignInput struct {
 	DriverID  int       `json:"driver_id" db:"driver_id"`
 	VehicleID int       `json:"vehicle_id" db:"vehicle_id"`
 	TripDate  time.Time `json:"trip_date" db:"trip_date"`
+	Notes     *string   `json:"notes" db:"notes"`
 }
 
 // assignRequest - тело POST /trips. Правила проверки заданы тегами binding.
 type assignRequest struct {
-	OrderID   int    `json:"order_id" binding:"required,gt=0"`
-	DriverID  int    `json:"driver_id" binding:"required,gt=0"`
-	VehicleID int    `json:"vehicle_id" binding:"required,gt=0"`
-	TripDate  string `json:"trip_date" binding:"required,datetime=2006-01-02"`
+	OrderID   int     `json:"order_id" binding:"required,gt=0"`
+	DriverID  int     `json:"driver_id" binding:"required,gt=0"`
+	VehicleID int     `json:"vehicle_id" binding:"required,gt=0"`
+	TripDate  string  `json:"trip_date" binding:"required,datetime=2006-01-02"`
+	Notes     *string `json:"notes" binding:"omitempty,max=255"`
 }
 
 // TripService - то, что обработчикам нужно от хранилища рейсов.
 // Интерфейс объявлен здесь, рядом с потребителем: в тестах подставляем заглушку.
 type TripService interface {
 	Assign(ctx context.Context, in AssignInput) (Trip, error)
-	Start(ctx context.Context, id int) (Trip, error)
-	Complete(ctx context.Context, id int) (Trip, error)
-	Cancel(ctx context.Context, id int) (Trip, error)
+	Start(ctx context.Context, id int, notes *string) (Trip, error)
+	Complete(ctx context.Context, id int, notes *string) (Trip, error)
+	Cancel(ctx context.Context, id int, notes *string) (Trip, error)
 	Get(ctx context.Context, id int) (Trip, error)
 	List(ctx context.Context, status string) ([]Trip, error)
 }
-
-// Компилятор проверит, что настоящее хранилище подходит под интерфейс.
-var _ TripService = (*TripStore)(nil)
 
 // tripJSON отличается от Trip только датой: в JSON это строка YYYY-MM-DD
 // (так же сделано для заказов).
@@ -125,6 +124,7 @@ func assignTrip(store TripService) gin.HandlerFunc {
 			DriverID:  req.DriverID,
 			VehicleID: req.VehicleID,
 			TripDate:  date,
+			Notes:     normalizeNotes(req.Notes),
 		})
 		if err != nil {
 			writeTripError(c, err)

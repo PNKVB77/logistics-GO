@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"reflect"
@@ -13,6 +15,11 @@ import (
 	"github.com/gin-gonic/gin/binding"
 	"github.com/go-playground/validator/v10"
 )
+
+// transitionRequest - необязательное тело для start/complete/cancel.
+type transitionRequest struct {
+	Notes *string `json:"notes" binding:"omitempty,max=500"`
+}
 
 // отвечает JSON error с нужным статусом
 func writeError(w http.ResponseWriter, status int, msg string) {
@@ -141,4 +148,44 @@ func useJSONFieldNames() {
 		}
 		return name
 	})
+}
+
+// normalizeNotes обрезает пробелы; пустая строка означает «не передано».
+func normalizeNotes(n *string) *string {
+	if n == nil {
+		return nil
+	}
+	s := strings.TrimSpace(*n)
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// tripAction реализует start, complete и cancel. Тело необязательно,
+// но для reasonRequired (cancel) заметка обязательна.
+func tripAction(do func(ctx context.Context, id int, notes *string) (Trip, error), reasonRequired bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, err := strconv.Atoi(c.Param("id"))
+		if err != nil || id < 1 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid id"})
+			return
+		}
+		var req transitionRequest
+		if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) { // io.EOF: тела нет, это нормально
+			writeBindError(c, err)
+			return
+		}
+		notes := normalizeNotes(req.Notes)
+		if reasonRequired && notes == nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "notes is required"})
+			return
+		}
+		trip, err := do(c.Request.Context(), id, notes)
+		if err != nil {
+			writeTripError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, trip)
+	}
 }

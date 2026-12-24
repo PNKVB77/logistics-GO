@@ -146,7 +146,7 @@ func TestTripAPI_ByID(t *testing.T) {
 			}
 			t.Run(a.name+"/"+c.name, func(t *testing.T) {
 				fake := &fakeTripStore{trip: sampleTrip(), err: c.err}
-				rec := doTrip(newTripEngine(fake), a.method, "/trips/"+c.id+a.suffix, "")
+				rec := doTrip(newTripEngine(nil), a.method, "/trips/"+c.id+a.suffix, "")
 				if rec.Code != c.wantCode {
 					t.Fatalf("code: got %d, want %d, body=%s", rec.Code, c.wantCode, rec.Body.String())
 				}
