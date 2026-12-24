@@ -11,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+const tripColumns = "id, order_id, driver_id, vehicle_id, trip_date, status, notes, started_at"
+
 // ErrNotFound возвращается, когда сущности с таким id нет.
 var ErrNotFound = errors.New("not found")
 
@@ -37,6 +39,17 @@ type TripRepo interface {
 	Get(ctx context.Context, id int) (Trip, error)
 	List(ctx context.Context, state string) ([]Trip, error)
 }
+
+// rowScanner подходит и для pgx.Row, и для pgx.Rows.
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanTrip(row rowScanner, trip *Trip) error {
+	return row.Scan(&trip.ID, &trip.OrderID, &trip.DriverID, &trip.VehicleID,
+		&trip.TripDate, &trip.Status, &trip.Notes, &trip.StartedAt)
+}
+
 type DriverStore struct {
 	pool *pgxpool.Pool
 }
@@ -494,9 +507,8 @@ func (t *TripStore) Assign(ctx context.Context, in AssignInput) (Trip, error) {
 			return ErrLicenceTooLow
 		}
 
-		err = tx.QueryRow(ctx, "INSERT INTO trips (order_id, driver_id, vehicle_id, trip_date, status) VALUES ($1, $2, $3, $4, 'assigned') "+
-			"RETURNING id, order_id, driver_id, vehicle_id, trip_date, status, notes, started_at", in.OrderID, in.DriverID, in.VehicleID, in.TripDate).Scan(&trip.ID, &trip.OrderID, &trip.DriverID,
-			&trip.VehicleID, &trip.TripDate, &trip.Status, &trip.Notes, &trip.StartedAt)
+		err = scanTrip(tx.QueryRow(ctx, "INSERT INTO trips (order_id, driver_id, vehicle_id, trip_date, status) VALUES ($1, $2, $3, $4, 'assigned') "+
+			"RETURNING "+tripColumns+"", in.OrderID, in.DriverID, in.VehicleID, in.TripDate), &trip)
 		if err != nil {
 			return fmt.Errorf("creating trip: %w", err)
 		}
@@ -524,8 +536,7 @@ func (t *TripStore) Assign(ctx context.Context, in AssignInput) (Trip, error) {
 func (t *TripStore) Start(ctx context.Context, tripID int) (Trip, error) {
 	var trip Trip
 	err := pgx.BeginFunc(ctx, t.pool, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, "SELECT order_id, driver_id, vehicle_id, status FROM trips WHERE id = $1 FOR UPDATE", tripID).Scan(&trip.OrderID,
-			&trip.DriverID, &trip.VehicleID, &trip.Status)
+		err := scanTrip(tx.QueryRow(ctx, "SELECT order_id, driver_id, vehicle_id, status FROM trips WHERE id = $1 FOR UPDATE", tripID), &trip)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -537,9 +548,8 @@ func (t *TripStore) Start(ctx context.Context, tripID int) (Trip, error) {
 		}
 		trip.ID = tripID
 
-		err = tx.QueryRow(ctx, "UPDATE trips SET (status, started_at) = ('in_progress', $2) WHERE id = $1 "+
-			"RETURNING id, order_id, driver_id, vehicle_id, trip_date, status, notes, started_at", tripID, t.now()).Scan(&trip.ID, &trip.OrderID, &trip.DriverID,
-			&trip.VehicleID, &trip.TripDate, &trip.Status, &trip.Notes, &trip.StartedAt)
+		err = scanTrip(tx.QueryRow(ctx, "UPDATE trips SET (status, started_at) = ('in_progress', $2) WHERE id = $1 "+
+			"RETURNING "+tripColumns+"", tripID, t.now()), &trip)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -560,8 +570,7 @@ func (t *TripStore) Start(ctx context.Context, tripID int) (Trip, error) {
 func (t *TripStore) Complete(ctx context.Context, tripID int) (Trip, error) {
 	var trip Trip
 	err := pgx.BeginFunc(ctx, t.pool, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, "SELECT order_id, driver_id, vehicle_id, status FROM trips WHERE id = $1 FOR UPDATE", tripID).Scan(&trip.OrderID,
-			&trip.DriverID, &trip.VehicleID, &trip.Status)
+		err := scanTrip(tx.QueryRow(ctx, "SELECT order_id, driver_id, vehicle_id, status FROM trips WHERE id = $1 FOR UPDATE", tripID), &trip)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -582,11 +591,10 @@ func (t *TripStore) Complete(ctx context.Context, tripID int) (Trip, error) {
 			return fmt.Errorf("fetching distance: %w", err)
 		}
 		restUntil := t.now().Add(restCalculation(distance))
-		err = tx.QueryRow(ctx,
+		err = scanTrip(tx.QueryRow(ctx,
 			"UPDATE trips SET status = 'done' WHERE id = $1 "+
-				"RETURNING id, order_id, driver_id, vehicle_id, trip_date, status, notes, started_at",
-			tripID).Scan(&trip.ID, &trip.OrderID, &trip.DriverID, &trip.VehicleID,
-			&trip.TripDate, &trip.Status, &trip.Notes, &trip.StartedAt)
+				"RETURNING "+tripColumns+"",
+			tripID), &trip)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -616,8 +624,7 @@ func (t *TripStore) Complete(ctx context.Context, tripID int) (Trip, error) {
 func (t *TripStore) Cancel(ctx context.Context, tripID int) (Trip, error) {
 	var trip Trip
 	err := pgx.BeginFunc(ctx, t.pool, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, "SELECT order_id, driver_id, vehicle_id, status FROM trips WHERE id = $1 FOR UPDATE", tripID).Scan(&trip.OrderID,
-			&trip.DriverID, &trip.VehicleID, &trip.Status)
+		err := scanTrip(tx.QueryRow(ctx, "SELECT order_id, driver_id, vehicle_id, status FROM trips WHERE id = $1 FOR UPDATE", tripID), &trip)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -629,11 +636,10 @@ func (t *TripStore) Cancel(ctx context.Context, tripID int) (Trip, error) {
 		}
 		trip.ID = tripID
 
-		err = tx.QueryRow(ctx,
+		err = scanTrip(tx.QueryRow(ctx,
 			"UPDATE trips SET status = 'cancelled' WHERE id = $1 "+
-				"RETURNING id, order_id, driver_id, vehicle_id, trip_date, status, notes, started_at",
-			tripID).Scan(&trip.ID, &trip.OrderID, &trip.DriverID, &trip.VehicleID,
-			&trip.TripDate, &trip.Status, &trip.Notes, &trip.StartedAt)
+				"RETURNING "+tripColumns+"",
+			tripID), &trip)
 		if err != nil {
 			return fmt.Errorf("update trip: %w", err)
 		}
@@ -656,15 +662,12 @@ func (t *TripStore) Cancel(ctx context.Context, tripID int) (Trip, error) {
 	}
 	return trip, nil
 }
-func (t *TripStore) Get(ctx context.Context, id int) (Trip, error) {
+
+// Get возвращает рейс по ID или ErrNotFound.
+func (s *TripStore) Get(ctx context.Context, id int) (Trip, error) {
 	var trip Trip
-	err := t.pool.QueryRow(ctx,
-		`SELECT id, order_id, driver_id, vehicle_id, trip_date, status, notes, started_at, created_at
-		 FROM trips WHERE id = $1`, id,
-	).Scan(
-		&trip.ID, &trip.OrderID, &trip.DriverID, &trip.VehicleID,
-		&trip.TripDate, &trip.Status, &trip.Notes, &trip.StartedAt, &trip.CreatedAt,
-	)
+	err := scanTrip(s.pool.QueryRow(ctx,
+		"SELECT "+tripColumns+" FROM trips WHERE id = $1", id), &trip)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Trip{}, ErrNotFound
 	}
@@ -674,13 +677,10 @@ func (t *TripStore) Get(ctx context.Context, id int) (Trip, error) {
 	return trip, nil
 }
 
+// List возвращает рейсы по возрастанию ID. Пустой status означает "все".
 func (t *TripStore) List(ctx context.Context, status string) ([]Trip, error) {
 	rows, err := t.pool.Query(ctx,
-		`SELECT id, order_id, driver_id, vehicle_id, trip_date, status, notes, started_at, created_at
-		 FROM trips
-		 WHERE ($1 = '' OR status = $1)
-		 ORDER BY id ASC`, status,
-	)
+		"SELECT "+tripColumns+" FROM trips WHERE ($1 = '' OR status = $1) ORDER BY id ASC", status)
 	if err != nil {
 		return nil, fmt.Errorf("listing trips: %w", err)
 	}

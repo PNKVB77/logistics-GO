@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -46,7 +47,7 @@ func newTestHandler(t *testing.T) http.Handler {
 		t.Fatalf("truncate tables: %v", err)
 	}
 
-	return newHandler(NewDriverStore(pool), NewVehicleStore(pool), NewRouteStore(pool), NewOrderStore(pool), NewTripStore(pool))
+	return newHandler(NewDriverStore(pool), NewVehicleStore(pool), NewRouteStore(pool), NewOrderStore(pool))
 }
 
 func testPool(t *testing.T) *pgxpool.Pool {
@@ -67,4 +68,25 @@ func testPool(t *testing.T) *pgxpool.Pool {
 		t.Fatalf("truncate: %v", err)
 	}
 	return pool
+}
+
+func doTrip(h http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func sampleTrip() Trip {
+	return Trip{
+		ID:        7,
+		OrderID:   1,
+		DriverID:  2,
+		VehicleID: 3,
+		TripDate:  time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC),
+		Status:    statusAssigned,
+	}
 }

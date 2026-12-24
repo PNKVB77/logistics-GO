@@ -2,6 +2,9 @@ package main
 
 import (
 	"net/http"
+
+	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
 )
 
 // driverAPI связывает хендлеры с хранилищем: хендлеры становятся её методами
@@ -20,21 +23,26 @@ type orderAPI struct {
 	store *OrderStore
 }
 
-type tripAPI struct {
-	store *TripStore
-}
-
 // newHandler собирает ОДИН роутер на всё приложение: один сервер, один mux.
 // Здесь регистрируется то, что общее (health), а маршруты каждой сущности
-// добавляют свои функции register... Routes.
-func newHandler(d *DriverStore, v *VehicleStore, r *RouteStore, o *OrderStore, t *TripStore) http.Handler {
+// добавляют свои функции register... Routes
+func newHandler(d *DriverStore, v *VehicleStore, r *RouteStore, o *OrderStore) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", health)
 	registerDriverHandler(mux, d)
 	registerVehicleHandler(mux, v)
 	registerRouteHandler(mux, r)
 	registerOrderHandler(mux, o)
-	registerTripHandler(mux, t)
+	return mux
+}
+
+// withTrips отдаёт /trips Gin-движку, а всё остальное прежнему обработчику.
+func withTrips(rest http.Handler, store TripService) http.Handler {
+	engine := newTripEngine(store)
+	mux := http.NewServeMux()
+	mux.Handle("/trips", engine)
+	mux.Handle("/trips/", engine)
+	mux.Handle("/", rest)
 	return mux
 }
 func registerDriverHandler(mux *http.ServeMux, store *DriverStore) {
@@ -73,13 +81,28 @@ func registerOrderHandler(mux *http.ServeMux, store *OrderStore) {
 	mux.HandleFunc("DELETE /orders/{id}", api.deleteOrder)
 }
 
-func registerTripHandler(mux *http.ServeMux, store *TripStore) {
-	//	api := tripAPI{store: store}
-	//	mux.HandleFunc("POST /trips", nil)
-	//	mux.HandleFunc("GET /trips", nil)
-	//	mux.HandleFunc("GET /trips/:id", nil)
-	//	mux.HandleFunc("POST /trips/:id/start", nil)
-	//	mux.HandleFunc("GET /trips/:id/complete", nil)
-	//	mux.HandleFunc("GET /trips/:id/cancel", nil)
-	//
+// newTripEngine собирает Gin-движок только для рейсов.
+func newTripEngine(store TripService) *gin.Engine {
+	gin.SetMode(gin.ReleaseMode)
+	binding.EnableDecoderDisallowUnknownFields = true // неизвестное поле в теле даёт 400, как у заказов
+	useJSONFieldNames()
+
+	engine := gin.New() // без Default(): логирование и recovery подключим на весь сервер позже
+	engine.RedirectTrailingSlash = false
+	engine.HandleMethodNotAllowed = true
+
+	engine.NoRoute(func(c *gin.Context) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+	})
+	engine.NoMethod(func(c *gin.Context) {
+		c.JSON(http.StatusMethodNotAllowed, gin.H{"error": "method not allowed"})
+	})
+
+	engine.POST("/trips", assignTrip(store))
+	engine.GET("/trips", listTrips(store))
+	engine.GET("/trips/:id", tripByID(store.Get, http.StatusOK))
+	engine.POST("/trips/:id/start", tripByID(store.Start, http.StatusOK))
+	engine.POST("/trips/:id/complete", tripByID(store.Complete, http.StatusOK))
+	engine.POST("/trips/:id/cancel", tripByID(store.Cancel, http.StatusOK))
+	return engine
 }

@@ -59,9 +59,8 @@ func main() {
 	r := NewRouteStore(pool)
 	o := NewOrderStore(pool)
 	t := NewTripStore(pool)
-	handler := newHandler(d, v, r, o, t)
 	srv := &http.Server{
-		Handler:           logging(handler),
+		Handler:           logging(withTrips(newHandler(d, v, r, o), t)),
 		Addr:              ":8080",
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
