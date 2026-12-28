@@ -1,8 +1,9 @@
-package main
+package tests
 
 import (
 	"encoding/json"
 	"fmt"
+	"kultura-logistics/internal/domain"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -45,7 +46,7 @@ func TestCreateThenGetRoute(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create status: got %d, body: %s", rec.Code, rec.Body.String())
 	}
-	var created Route
+	var created domain.Route
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatalf("bad JSON in response: %v", err)
 	}
@@ -60,7 +61,7 @@ func TestCreateThenGetRoute(t *testing.T) {
 	if ct := rec.Header().Get("Content-Type"); ct != "application/json; charset=utf-8" {
 		t.Fatalf("content-type: got %q", ct)
 	}
-	var got Route
+	var got domain.Route
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("bad JSON in response: %v", err)
 	}
@@ -100,7 +101,7 @@ func TestUpdateRoute(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create status: got %d, body: %s", rec.Code, rec.Body.String())
 	}
-	var created Route
+	var created domain.Route
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatalf("bad JSON in create response: %v", err)
 	}
@@ -111,7 +112,7 @@ func TestUpdateRoute(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("update status: got %d, body: %s", rec.Code, rec.Body.String())
 	}
-	var updated Route
+	var updated domain.Route
 	if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil {
 		t.Fatalf("bad JSON in update response: %v", err)
 	}
@@ -127,7 +128,7 @@ func TestUpdateRoute(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("get after update: got %d", rec.Code)
 	}
-	var got Route
+	var got domain.Route
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("bad JSON in get: %v", err)
 	}
@@ -202,7 +203,7 @@ func TestListRoutes(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list empty status: got %d, body: %s", rec.Code, rec.Body.String())
 	}
-	var emptyList []Route
+	var emptyList []domain.Route
 	if err := json.Unmarshal(rec.Body.Bytes(), &emptyList); err != nil {
 		t.Fatalf("list empty: not valid JSON: %v, body: %s", err, rec.Body.String())
 	}
@@ -226,7 +227,7 @@ func TestListRoutes(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list status: got %d, body: %s", rec.Code, rec.Body.String())
 	}
-	var list []Route
+	var list []domain.Route
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatalf("list bad JSON: %v", err)
 	}
@@ -279,7 +280,7 @@ func TestCreateRoute_UniqueOriginDestination(t *testing.T) {
 			if rec.Code != http.StatusOK {
 				t.Fatalf("list status: got %d, body: %s", rec.Code, rec.Body.String())
 			}
-			var list []Route
+			var list []domain.Route
 			if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 				t.Fatalf("list JSON: %v", err)
 			}
@@ -361,7 +362,7 @@ func TestCreateRoute_Concurrent(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list status: got %d, body: %s", rec.Code, rec.Body.String())
 	}
-	var list []Route
+	var list []domain.Route
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatalf("list JSON: %v", err)
 	}

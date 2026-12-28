@@ -1,7 +1,8 @@
-package main
+package tests
 
 import (
 	"encoding/json"
+	"kultura-logistics/internal/domain"
 	"net/http"
 	"testing"
 )
@@ -14,7 +15,7 @@ func createTestRoute(t *testing.T, h http.Handler) int {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create route: got %d, body: %s", rec.Code, rec.Body.String())
 	}
-	var rt Route
+	var rt domain.Route
 	if err := json.Unmarshal(rec.Body.Bytes(), &rt); err != nil {
 		t.Fatalf("route JSON: %v", err)
 	}
@@ -65,7 +66,7 @@ func TestCreateThenGetOrder(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create status: got %d, body: %s", rec.Code, rec.Body.String())
 	}
-	var created Order
+	var created domain.Order
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatalf("bad JSON: %v", err)
 	}
@@ -79,7 +80,7 @@ func TestCreateThenGetOrder(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("get status: got %d", rec.Code)
 	}
-	var got Order
+	var got domain.Order
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("bad JSON: %v", err)
 	}

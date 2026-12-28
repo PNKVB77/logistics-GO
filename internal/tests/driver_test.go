@@ -1,8 +1,9 @@
-package main
+package tests
 
 import (
 	"encoding/json"
 	"fmt"
+	"kultura-logistics/internal/domain"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -43,7 +44,7 @@ func TestCreateThenGetDriver(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create status: got %d, body: %s", rec.Code, rec.Body.String())
 	}
-	var created Driver
+	var created domain.Driver
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatalf("bad JSON in response: %v", err)
 	}
@@ -59,7 +60,7 @@ func TestCreateThenGetDriver(t *testing.T) {
 	if ct := rec.Header().Get("Content-Type"); ct != "application/json; charset=utf-8" {
 		t.Fatalf("content-type: got %q", ct)
 	}
-	var got Driver
+	var got domain.Driver
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("bad JSON in response: %v", err)
 	}
@@ -100,7 +101,7 @@ func TestUpdateDriver(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create status: got %d, body: %s", rec.Code, rec.Body.String())
 	}
-	var created Driver
+	var created domain.Driver
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatalf("bad JSON in create response: %v", err)
 	}
@@ -111,7 +112,7 @@ func TestUpdateDriver(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("update status: got %d, body: %s", rec.Code, rec.Body.String())
 	}
-	var updated Driver
+	var updated domain.Driver
 	if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil {
 		t.Fatalf("bad JSON in update response: %v", err)
 	}
@@ -186,7 +187,7 @@ func TestListDrivers(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list empty status: got %d, body: %s", rec.Code, rec.Body.String())
 	}
-	var emptyList []Driver
+	var emptyList []domain.Driver
 	if err := json.Unmarshal(rec.Body.Bytes(), &emptyList); err != nil {
 		t.Fatalf("list empty: not valid JSON: %v, body: %s", err, rec.Body.String())
 	}
@@ -213,7 +214,7 @@ func TestListDrivers(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list status: got %d, body: %s", rec.Code, rec.Body.String())
 	}
-	var list []Driver
+	var list []domain.Driver
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatalf("list bad JSON: %v", err)
 	}
@@ -265,7 +266,7 @@ func TestCreateDriver_UniqueInfo(t *testing.T) {
 			if rec.Code != http.StatusOK {
 				t.Fatalf("list status: got %d, body: %s", rec.Code, rec.Body.String())
 			}
-			var list []Driver
+			var list []domain.Driver
 			if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 				t.Fatalf("list JSON: %v", err)
 			}
@@ -349,7 +350,7 @@ func TestCreateDriver_Concurrent(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list status: got %d, body: %s", rec.Code, rec.Body.String())
 	}
-	var list []Driver
+	var list []domain.Driver
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatalf("list JSON: %v", err)
 	}

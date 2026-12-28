@@ -1,8 +1,9 @@
-package main
+package tests
 
 import (
 	"encoding/json"
 	"fmt"
+	"kultura-logistics/internal/domain"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -53,7 +54,7 @@ func TestCreateVehicle_DefaultLicence(t *testing.T) {
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status: got %d, want %d, body: %s", rec.Code, tt.wantStatus, rec.Body.String())
 			}
-			var createdVehicle Vehicle
+			var createdVehicle domain.Vehicle
 			if err := json.Unmarshal(rec.Body.Bytes(), &createdVehicle); err != nil {
 				t.Fatalf("failed to unmarshal vehicle: %v", err)
 			}
@@ -71,7 +72,7 @@ func TestCreateThenGetVehicle(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create status: got %d, body: %s", rec.Code, rec.Body.String())
 	}
-	var created Vehicle
+	var created domain.Vehicle
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatalf("bad JSON: %v", err)
 	}
@@ -86,7 +87,7 @@ func TestCreateThenGetVehicle(t *testing.T) {
 	if ct := rec.Header().Get("Content-Type"); ct != "application/json; charset=utf-8" {
 		t.Fatalf("content-type: got %q", ct)
 	}
-	var got Vehicle
+	var got domain.Vehicle
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("bad JSON: %v", err)
 	}
@@ -125,7 +126,7 @@ func TestUpdateVehicle(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create status: got %d, body: %s", rec.Code, rec.Body.String())
 	}
-	var created Vehicle
+	var created domain.Vehicle
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatalf("bad JSON: %v", err)
 	}
@@ -136,7 +137,7 @@ func TestUpdateVehicle(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("update status: got %d, body: %s", rec.Code, rec.Body.String())
 	}
-	var updated Vehicle
+	var updated domain.Vehicle
 	if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil {
 		t.Fatalf("bad JSON: %v", err)
 	}
@@ -208,7 +209,7 @@ func TestListVehicles(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list empty status: got %d, body: %s", rec.Code, rec.Body.String())
 	}
-	var emptyList []Vehicle
+	var emptyList []domain.Vehicle
 	if err := json.Unmarshal(rec.Body.Bytes(), &emptyList); err != nil {
 		t.Fatalf("list empty JSON: %v", err)
 	}
@@ -232,7 +233,7 @@ func TestListVehicles(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list status: got %d", rec.Code)
 	}
-	var list []Vehicle
+	var list []domain.Vehicle
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatalf("list JSON: %v", err)
 	}
@@ -270,7 +271,7 @@ func TestCreateVehicle_UniquePlate(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list status: got %d", rec.Code)
 	}
-	var list []Vehicle
+	var list []domain.Vehicle
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatalf("list JSON: %v", err)
 	}
@@ -323,7 +324,7 @@ func TestCreateVehicle_Concurrent(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list status: got %d, body: %s", rec.Code, rec.Body.String())
 	}
-	var list []Vehicle
+	var list []domain.Vehicle
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatalf("list JSON: %v", err)
 	}

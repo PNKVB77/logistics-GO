@@ -1,52 +1,61 @@
-package main
+package handler
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"reflect"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
 	"github.com/go-playground/validator/v10"
+
+	"kultura-logistics/internal/domain"
 )
 
-// отвечает JSON error с нужным статусом
-func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
+func WriteJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		slog.Error("error writing response", "error", err)
+	}
 }
 
-// переводит ошибку хранилища в HTTP-response
+func writeError(w http.ResponseWriter, status int, msg string) {
+	WriteJSON(w, status, map[string]string{"error": msg})
+}
+
 func writeStoreError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, domain.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not found")
-	case errors.Is(err, ErrPlateExists):
+	case errors.Is(err, domain.ErrPlateExists):
 		writeError(w, http.StatusConflict, "plate already exists")
-	case errors.Is(err, ErrInfoExists):
+	case errors.Is(err, domain.ErrInfoExists):
 		writeError(w, http.StatusConflict, "full name or phone already exists")
-	case errors.Is(err, ErrOriginDestinationExists):
+	case errors.Is(err, domain.ErrOriginDestinationExists):
 		writeError(w, http.StatusConflict, "origin-destination already in use")
-	case errors.Is(err, ErrInvalidRouteId):
+	case errors.Is(err, domain.ErrInvalidRouteID):
 		writeError(w, http.StatusBadRequest, "invalid route id")
-	case errors.Is(err, ErrRouteInUse):
+	case errors.Is(err, domain.ErrRouteInUse):
 		writeError(w, http.StatusConflict, "route is used in orders")
+	case errors.Is(err, domain.ErrOrderInUse):
+		writeError(w, http.StatusConflict, "order is used in trips")
 	default:
 		slog.Error("store error", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
 	}
 }
 
-// writeTripError превращает ошибку домена в HTTP-ответ.
 func writeTripError(c *gin.Context, err error) {
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, domain.ErrNotFound) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 		return
 	}
-	for _, rule := range tripConflictErrors {
+	for _, rule := range domain.TripConflictErrors {
 		if errors.Is(err, rule) {
 			c.JSON(http.StatusConflict, gin.H{"error": rule.Error()})
 			return
@@ -56,7 +65,6 @@ func writeTripError(c *gin.Context, err error) {
 	c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 }
 
-// writeBindError отвечает 400: для ошибки проверки называет поле, для битого JSON даёт общий текст.
 func writeBindError(c *gin.Context, err error) {
 	var verrs validator.ValidationErrors
 	if errors.As(err, &verrs) && len(verrs) > 0 {
@@ -78,7 +86,6 @@ func writeBindError(c *gin.Context, err error) {
 	c.JSON(http.StatusBadRequest, gin.H{"error": "invalid json body"})
 }
 
-// парсит id из пути. Сама возвращает ответ и выходить с false
 func parseID(w http.ResponseWriter, r *http.Request) (int, bool) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id < 1 {
@@ -87,48 +94,7 @@ func parseID(w http.ResponseWriter, r *http.Request) (int, bool) {
 	}
 	return id, true
 }
-func licenceRank(categories string) (int, bool) {
-	categories = strings.ToUpper(strings.TrimSpace(categories))
 
-	switch categories {
-	case "B":
-		return 1, true
-	case "C":
-		return 2, true
-	case "CE":
-		return 3, true
-	default:
-		return 0, false
-
-	}
-
-}
-func isValidLicence(driver, required string) bool {
-	driverRank, ok := licenceRank(driver)
-	if !ok {
-		return false
-	}
-	requiredRank, ok := licenceRank(required)
-	if !ok {
-		return false
-	}
-	return driverRank >= requiredRank
-}
-func restCalculation(distance float64) time.Duration {
-	if distance <= 0 {
-		distance = 200
-	}
-	if distance <= 300 {
-		return 18 * time.Hour
-	} else if distance <= 600 {
-		return 24 * time.Hour
-	} else if distance <= 1000 {
-		return 30 * time.Hour
-	}
-	return 36 * time.Hour
-}
-
-// useJSONFieldNames просит валидатор называть поля по тегу json (order_id), а не по Go-имени (OrderID).
 func useJSONFieldNames() {
 	v, ok := binding.Validator.Engine().(*validator.Validate)
 	if !ok {
