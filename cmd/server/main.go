@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
-	"log"
+	"kultura-logistics/internal/config"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -35,20 +37,34 @@ func logging(next http.Handler) http.Handler {
 }
 
 func main() {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	cfg, err := config.Load()
+	if err != nil {
+		slog.Error("config", "error", err)
+		os.Exit(1)
+	}
+
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		Level: cfg.LogLevel,
+	}))
+	slog.SetDefault(logger)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	initCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	pool, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
+	pool, err := pgxpool.New(initCtx, cfg.DatabaseURL)
 	if err != nil {
-		log.Fatal("create pool:", err)
+		slog.Error("create pool", "error", err)
+		os.Exit(1)
 	}
 	defer pool.Close()
 
-	if err := pool.Ping(ctx); err != nil {
-		log.Fatal("ping:", err)
+	if err := pool.Ping(initCtx); err != nil {
+		slog.Error("ping database", "error", err)
+		os.Exit(1)
 	}
-
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 
 	driverSvc := service.NewDriverService(repo.NewDriverRepo(pool))
 	vehicleSvc := service.NewVehicleService(repo.NewVehicleRepo(pool))

@@ -17,5 +17,5 @@
 .golangci.yml
 
 #env
-*.env
+.env
 /seed/
