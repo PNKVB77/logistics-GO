@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"kultura-logistics/internal/config"
+	"kultura-logistics/internal/middleware"
 	"log/slog"
 	"net/http"
 	"os"
@@ -72,9 +73,23 @@ func main() {
 	orderSvc := service.NewOrderService(repo.NewOrderRepo(pool))
 	tripSvc := service.NewTripService(repo.NewTripRepo(pool))
 
+	//auth routing
+	authSvc := service.NewAuthService(repo.NewUserRepo(pool), cfg.JWTSecret, cfg.JWTTTL)
+
+	mux := http.NewServeMux()
+	handler.NewAuthHandler(authSvc).RegisterRoutes(mux)
+	mux.Handle("/", handler.NewHandler(driverSvc, vehicleSvc, routeSvc, orderSvc, tripSvc))
+
+	root := middleware.Chain(
+		mux,
+		middleware.Recovery,
+		middleware.RequestID,
+		middleware.Logger(logger),
+	)
+
 	srv := &http.Server{
-		Handler:           logging(handler.NewHandler(driverSvc, vehicleSvc, routeSvc, orderSvc, tripSvc)),
-		Addr:              ":8080",
+		Addr:              cfg.Addr,
+		Handler:           root,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      45 * time.Second,
