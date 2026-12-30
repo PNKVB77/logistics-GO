@@ -24,7 +24,7 @@ func Load() (Config, error) {
 		Addr: getenv("ADDR", ":8080"),
 	}
 
-	cfg.DatabaseURL = os.Getenv("TEST_DATABASE_URL")
+	cfg.DatabaseURL = os.Getenv("DATABASE_URL")
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL is required")
 	}

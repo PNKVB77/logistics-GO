@@ -54,3 +54,15 @@ func (r *UserRepo) GetByEmail(ctx context.Context, email string) (domain.User, e
 	}
 	return u, nil
 }
+
+func (r *UserRepo) GetRoleByID(ctx context.Context, id int) (string, error) {
+	var role string
+	err := r.pool.QueryRow(ctx, "SELECT role FROM users WHERE id = $1", id).Scan(&role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", domain.ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("getting user role: %w", err)
+	}
+	return role, nil
+}

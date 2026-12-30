@@ -73,8 +73,8 @@ func main() {
 	orderSvc := service.NewOrderService(repo.NewOrderRepo(pool))
 	tripSvc := service.NewTripService(repo.NewTripRepo(pool))
 
-	//auth routing
-	authSvc := service.NewAuthService(repo.NewUserRepo(pool), cfg.JWTSecret, cfg.JWTTTL)
+	userRepo := repo.NewUserRepo(pool)
+	authSvc := service.NewAuthService(userRepo, cfg.JWTSecret, cfg.JWTTTL)
 
 	mux := http.NewServeMux()
 	handler.NewAuthHandler(authSvc).RegisterRoutes(mux)
@@ -85,6 +85,8 @@ func main() {
 		middleware.Recovery,
 		middleware.RequestID,
 		middleware.Logger(logger),
+		middleware.Auth(cfg.JWTSecret),
+		middleware.LoadRole(userRepo.GetRoleByID),
 	)
 
 	srv := &http.Server{
